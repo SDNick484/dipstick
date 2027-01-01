@@ -25,4 +25,11 @@ tasks.test {
     inputs.files(fileTree("src/main"), fileTree("../android/src/main"))
         .withPropertyName("scannedSources")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+
+    // EmulatorProbeTest reads this. A run against an emulator depends on more than these inputs, so
+    // its result is never reused.
+    val emulator = providers.environmentVariable("DIPSTICK_EMULATOR").orElse("")
+    inputs.property("dipstickEmulator", emulator)
+    outputs.upToDateWhen { emulator.get().isEmpty() }
+    outputs.doNotCacheIf("it runs against an emulator") { emulator.get().isNotEmpty() }
 }

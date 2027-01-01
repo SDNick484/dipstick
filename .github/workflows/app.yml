@@ -20,8 +20,55 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - run: ./gradlew :core:test
-        working-directory: app
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # A test tool only, under CC BY-NC-SA 4.0: installed here and never copied into the repository.
+      - run: pip install ELM327-emulator==4.0.1
+      - name: Test, with the emulator running
+        run: |
+          set -m # otherwise a background job ignores SIGINT
+          cd "$RUNNER_TEMP" # the emulator writes its logs to the working directory
+          python -m elm -s car -n 35000 -b emulator.log </dev/null &
+          emulator=$!
+          stop_emulator() {
+            kill -INT "$emulator" 2>/dev/null || return 0
+            for _ in $(seq 10); do
+              kill -0 "$emulator" 2>/dev/null || return 0
+              sleep 0.5
+            done
+            kill -KILL "$emulator"
+          }
+          trap stop_emulator EXIT
+          listening() { ss -ltn | grep -q '127\.0\.0\.1:35000 '; }
+          for _ in $(seq 60); do
+            listening && break
+            sleep 0.5
+          done
+          listening || { echo "the emulator never opened its port"; exit 1; }
+          cd "$GITHUB_WORKSPACE/app"
+          DIPSTICK_EMULATOR=127.0.0.1:35000 ./gradlew :core:test
+      # A skipped test passes the build, so make sure this one ran.
+      - name: Check that the emulator test ran
+        run: |
+          python3 - <<'EOF'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          name = "io.github.sdnick484.dipstick.core.probe.EmulatorProbeTest"
+          try:
+              suite = ET.parse(f"app/core/build/test-results/test/TEST-{name}.xml").getroot()
+          except FileNotFoundError:
+              sys.exit("no result for EmulatorProbeTest")
+          if int(suite.get("tests")) == 0 or int(suite.get("skipped")) > 0:
+              sys.exit("EmulatorProbeTest was skipped")
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: emulator-log
+          path: ${{ runner.temp }}/emulator.log
+          if-no-files-found: ignore
 
   privacy:
     runs-on: ubuntu-latest
@@ -31,4 +78,4 @@ jobs:
           persist-credentials: false
       - run: python3 scripts/privacy_check.py
         env:
-          PRIVACY_LIST: ${{ secrets.PRIVACY_LIST }}
+          PRIVACY_LIST: ${{ secrets.PRIVACY_DENYLIST || secrets.PRIVACY_LIST }}

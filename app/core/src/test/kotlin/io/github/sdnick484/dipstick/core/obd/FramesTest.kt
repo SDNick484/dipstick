@@ -139,6 +139,16 @@ class FramesTest {
     fun `half a byte is malformed`() = assertMalformed(CAN_11, "7E8 04 41 0C 1A F")
 
     @Test
+    fun `lines merged by a lost line break are malformed`() {
+        assertMalformed(CAN_11, "7E8 10 14 49 02 01 52 45 41 7E8 21 4C 56 31 4E 31 32 33 7E8 22 34 35 36 37 38 39 30")
+    }
+
+    @Test
+    fun `single frames merged onto one line are malformed`() {
+        assertMalformed(CAN_11, "7E8 04 41 0C 1A F8 7E8 03 41 0D 3C 7E8 03 41 05 7B")
+    }
+
+    @Test
     fun `a non-hex character is malformed`() {
         assertMalformed(CAN_11, "7E8 04 41 0C 1A FG")
         assertMalformed(CAN_11, "7G8 04 41 0C 1A F8")

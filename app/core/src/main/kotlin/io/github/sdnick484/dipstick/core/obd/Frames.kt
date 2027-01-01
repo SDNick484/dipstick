@@ -20,6 +20,8 @@ fun parseData(lines: List<String>, kind: HeaderKind): Parsed = when (kind) {
 
 private const val HEX_DIGITS = "0123456789ABCDEF"
 private const val LEGACY_HEADER_BYTES = 3
+/** A classic CAN frame, PCI byte included. */
+private const val FRAME_MAX = 8
 private const val SINGLE_FRAME_MAX = 7
 private const val FIRST_FRAME_DATA = 6
 private const val CONSECUTIVE_FRAME_DATA = 7
@@ -76,6 +78,8 @@ private fun parseCan(lines: List<String>, headerDigits: Int): Parsed {
 
         val ecu = digits.take(headerDigits)
         val frame = toBytes(digits.drop(headerDigits))
+        // Longer than this is lines run together, and reading it as padding would lose data.
+        if (frame.size > FRAME_MAX) return malformed("frame too long")
         val low = frame[0] and 0x0F
 
         when (frame[0] shr 4) {

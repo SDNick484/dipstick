@@ -50,8 +50,10 @@ data class TimelinePoint(val t: Long, val wire: String, val kind: String, val va
 /**
  * What one run found out. It never holds the VIN, or any reply text beyond the short descriptions
  * in [adapter] and [protocol]. A capture that the user stopped is [complete], with [stoppedBecause]
- * set. [modes] maps a command to its reply kind, and [dtcs] has a key only for the trouble code
- * requests that were answered.
+ * set. [setup] maps each setup command that was sent to its reply kind. [searchFailedKind] is the
+ * reply kind of the last `0100` of a search that found no ECU. [modes] maps a command to its reply
+ * kind, or to "negative" if the ECUs answered only to refuse it, and [dtcs] has a key only for the
+ * trouble code requests that were answered.
  */
 @Serializable
 data class ProbeReport(
@@ -59,9 +61,11 @@ data class ProbeReport(
     val complete: Boolean,
     val stoppedBecause: String?,
     val adapter: AdapterInfo?,
+    val setup: Map<String, String>,
     val voltage: VoltageStats?,
     val protocol: ProtocolInfo?,
     val searchFailedAfterMs: Long?,
+    val searchFailedKind: String?,
     val ecus: List<EcuInfo>,
     val modes: Map<String, String>,
     val dtcs: Map<String, List<String>>,
@@ -82,9 +86,11 @@ internal class ReportBuilder {
     var stoppedBecause: String? = null
     var identity: String? = null
     var description: String? = null
+    val setup = linkedMapOf<String, String>()
     var voltage: VoltageStats? = null
     var protocol: ProtocolInfo? = null
     var searchFailedAfterMs: Long? = null
+    var searchFailedKind: String? = null
     val supported = linkedMapOf<String, Set<Int>>()
     val modes = linkedMapOf<String, String>()
     val dtcs = linkedMapOf<String, List<String>>()
@@ -101,9 +107,11 @@ internal class ReportBuilder {
         complete = complete,
         stoppedBecause = stoppedBecause,
         adapter = identity?.let { AdapterInfo(it, description) },
+        setup = setup.toMap(),
         voltage = voltage,
         protocol = protocol,
         searchFailedAfterMs = searchFailedAfterMs,
+        searchFailedKind = searchFailedKind,
         ecus = supported.map { (ecu, pids) -> EcuInfo(ecu, pids.sorted()) },
         modes = modes.toMap(),
         dtcs = dtcs.toMap(),

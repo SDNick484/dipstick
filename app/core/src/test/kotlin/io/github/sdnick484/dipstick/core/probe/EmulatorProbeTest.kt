@@ -41,7 +41,7 @@ class EmulatorProbeTest {
         val session = ElmSession(GuardedTransport(transport), System::currentTimeMillis, recorder::record)
         val probe = Probe(session, System::currentTimeMillis)
 
-        // A refused command would be thrown from here.
+        // A refused command would end it early, as an internal error.
         val report = withTimeout(300_000) { probe.run(Scenario.FULL, limits) }
 
         assertTrue(report.complete, "stopped because: ${report.stoppedBecause}")

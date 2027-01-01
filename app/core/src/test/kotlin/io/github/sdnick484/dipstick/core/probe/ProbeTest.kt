@@ -15,8 +15,13 @@ import io.github.sdnick484.dipstick.core.transcript.TranscriptHeader
 import io.github.sdnick484.dipstick.core.transcript.TranscriptRecorder
 import io.github.sdnick484.dipstick.core.transport.Transport
 import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -51,6 +56,54 @@ class ProbeTest {
 
     private fun reply(tx: String, vararg lines: String) =
         TranscriptEntry(0, tx, lines.joinToString("") { "$it\r" } + "\r", "prompt", ms = 0)
+
+    /**
+     * An adapter whose first reset takes [resetMs]. It answers one command at a time, so whatever it is
+     * sent meanwhile is answered after the reset. Until `ATE0` it echoes, as it does out of a reset.
+     */
+    private class SlowReset(
+        private val scope: CoroutineScope,
+        entries: List<TranscriptEntry>,
+        private var resetMs: Long,
+    ) : Transport {
+        private val replies = entries.associate { it.tx to it.rx } + ("ATZ" to "\r\rELM327 v1.5\r\r")
+        private val commands = Channel<String>(Channel.UNLIMITED)
+        private var echo = true
+
+        override val incoming = Channel<ByteArray>(Channel.UNLIMITED)
+
+        override suspend fun open() {
+            scope.launch {
+                for (wire in commands) {
+                    delay(if (wire == "ATZ") resetMs else 40)
+                    if (wire == "ATZ") resetMs = 40
+                    val echoed = if (echo) "$wire\r" else ""
+                    incoming.send("$echoed${replies[wire] ?: "?\r\r"}>".encodeToByteArray())
+                    if (wire == "ATE0") echo = false
+                }
+            }
+        }
+
+        override suspend fun write(bytes: ByteArray) {
+            commands.send(bytes.decodeToString().removeSuffix("\r"))
+        }
+
+        override fun close() {
+            incoming.close()
+        }
+    }
+
+    /** Throws [failure] instead of taking any command after the first [commands]. */
+    private fun failingAfter(commands: Int, failure: Exception): Transport {
+        val replay = ReplayTransport(twoEcu, strict = false, replyDelayMs = 40)
+        var written = 0
+        return object : Transport by replay {
+            override suspend fun write(bytes: ByteArray) {
+                if (written++ == commands) throw failure
+                replay.write(bytes)
+            }
+        }
+    }
 
     /** Sees everything written, and whether the link was closed. */
     private class Link(private val inner: Transport) : Transport by inner {
@@ -92,20 +145,17 @@ class ProbeTest {
         scenario: Scenario = Scenario.FULL,
         faults: List<Fault> = emptyList(),
         limits: ProbeLimits = ProbeLimits(),
+        transport: Transport = ReplayTransport(entries, faults, strict = false, replyDelayMs = 40),
         stopWhen: (sent: List<String>) -> Boolean = { false },
     ): Outcome {
-        val link = Link(ReplayTransport(entries, faults, strict = false, replyDelayMs = 40))
+        val link = Link(transport)
         val recorder = TranscriptRecorder()
         val progress = mutableListOf<String>()
         val session = ElmSession(GuardedTransport(link), { currentTime }, recorder::record)
         val probe = Probe(session, { currentTime }, { stopWhen(link.sent) }, progress::add)
         assertNull(probe.headerKind)
-        val report = try {
-            probe.run(scenario, limits)
-        } catch (e: RefusedCommandException) {
-            refused++
-            throw e
-        }
+        val report = probe.run(scenario, limits)
+        if (RefusedCommandException::class.simpleName!! in report.stoppedBecause.orEmpty()) refused++
         return Outcome(report, probe.headerKind, link.sent, link.closed, recorder.entries, progress)
     }
 
@@ -121,6 +171,9 @@ class ProbeTest {
         assertEquals(ProtocolInfo("6", "AUTO, ISO 15765-4 (CAN 11/500)", "CAN_11", 40), report.protocol)
         assertEquals(HeaderKind.CAN_11, run.headerKind)
         assertNull(report.searchFailedAfterMs)
+        assertNull(report.searchFailedKind)
+        assertEquals(setupWires.associateWith { "text" }, report.setup)
+        assertEquals(setupWires, report.setup.keys.toList())
 
         assertEquals(listOf("7E8", "7E9"), report.ecus.map { it.ecu })
         assertTrue(0x0C in report.ecus[0].supported)
@@ -201,6 +254,7 @@ class ProbeTest {
         assertFalse(run.report.complete)
         assertEquals("no ECU answered (ignition off?)", run.report.stoppedBecause)
         assertEquals(40L, run.report.searchFailedAfterMs)
+        assertEquals("unable-to-connect", run.report.searchFailedKind)
         assertEquals(20, run.report.voltage?.reads)
         assertNull(run.report.protocol)
         assertNull(run.headerKind)
@@ -212,8 +266,20 @@ class ProbeTest {
 
     @Test
     fun `a search that never ends is timed without the wait after it`() = runTest {
-        val silent = ignitionOff.map { if (it.tx == "0100") it.copy(rx = "SEARCHING...", end = "timeout") else it }
-        assertEquals(12_040L, probe(silent).report.searchFailedAfterMs)
+        val report = probe(silentSearch).report
+        assertEquals(30_040L, report.searchFailedAfterMs)
+        assertEquals("timeout", report.searchFailedKind)
+    }
+
+    private val silentSearch =
+        ignitionOff.map { if (it.tx == "0100") it.copy(rx = "SEARCHING...", end = "timeout") else it }
+
+    @Test
+    fun `each protocol in the fallback gets a shorter time than a search`() = runTest {
+        val report = probe(silentSearch.filterNot { it.tx == "ATTP0" }).report
+        // ATTP and 0100 nine times, with 300 ms to settle after all but the last.
+        assertEquals(9 * (40L + 12_040) + 8 * 300, report.searchFailedAfterMs)
+        assertEquals("timeout", report.searchFailedKind)
     }
 
     @Test
@@ -231,9 +297,22 @@ class ProbeTest {
     fun `every protocol is tried in order before giving up`() = runTest {
         val run = probe(ignitionOff.filterNot { it.tx == "ATTP0" })
 
-        val order = listOf(6, 8, 7, 9, 2, 1, 3, 4, 5).flatMap { listOf("ATTP$it", "0100") }
+        val order = listOf(6, 7, 8, 9, 2, 1, 3, 4, 5).flatMap { listOf("ATTP$it", "0100") }
         assertEquals(listOf("ATTP0") + order, run.sent.dropWhile { it != "ATTP0" })
         assertEquals(18 * 40L, run.report.searchFailedAfterMs)
+    }
+
+    @Test
+    fun `a protocol that fails before another is found is not a failed search`() = runTest {
+        val entries = twoEcu.filterNot { it.tx == "ATTP0" || it.tx == "0100" } +
+            listOf(reply("ATTP6", "OK"), reply("ATTP7", "OK"), reply("0100", "NO DATA")) +
+            twoEcu.last { it.tx == "0100" }
+        val run = probe(entries, Scenario.SHUTDOWN_CAPTURE) { it.size >= 30 }
+
+        assertEquals(listOf("ATTP0", "ATTP6", "0100", "ATTP7", "0100", "ATDPN"), run.sent.drop(7).take(6))
+        assertNotNull(run.report.protocol)
+        assertNull(run.report.searchFailedAfterMs)
+        assertNull(run.report.searchFailedKind)
     }
 
     @Test
@@ -287,12 +366,13 @@ class ProbeTest {
         assertFalse(run.report.complete)
         assertEquals("no adapter answered", run.report.stoppedBecause)
         assertEquals(listOf("ATZ", "ATI"), run.sent)
+        assertEquals(mapOf("ATZ" to "timeout", "ATI" to "timeout"), run.report.setup)
         assertTrue(currentTime <= 10_000, "took $currentTime ms")
         assertTrue(run.closed)
     }
 
     @Test
-    fun `a link that is down from the start is no adapter`() = runTest {
+    fun `a link that does not open is told apart from a silent adapter`() = runTest {
         val dropped = probe(twoEcu, faults = listOf(Fault.Disconnect(0)))
         assertEquals("no adapter answered", dropped.report.stoppedBecause)
 
@@ -301,7 +381,9 @@ class ProbeTest {
         }
         val link = Link(down)
         val report = Probe(ElmSession(GuardedTransport(link), { currentTime }), { currentTime }).run(Scenario.FULL)
-        assertEquals("no adapter answered", report.stoppedBecause)
+        assertEquals("could not connect to the adapter", report.stoppedBecause)
+        assertFalse(report.complete)
+        assertTrue(report.setup.isEmpty())
         assertTrue(link.closed)
     }
 
@@ -312,6 +394,66 @@ class ProbeTest {
         assertEquals(listOf("ATZ", "ATI", "ATE0", "ATL0", "ATH1", "ATM0", "AT@1", "ATRV"), run.sent)
         assertEquals("ELM327 v1.5", run.report.adapter?.identity)
         assertTrue(run.report.complete)
+    }
+
+    @Test
+    fun `a reset slower than its timeout does not shift the replies`() = runTest {
+        val run = probe(twoEcu, transport = SlowReset(backgroundScope, twoEcu, resetMs = 3_500))
+
+        assertEquals(listOf("ATZ", "ATI", "ATE0"), run.sent.take(3))
+        assertEquals(AdapterInfo("ELM327 v1.5", "OBDII to RS232 Interpreter"), run.report.adapter)
+        assertEquals("timeout", run.report.setup["ATZ"])
+        assertEquals("6", run.report.protocol?.number)
+        assertEquals(listOf("7E8", "7E9"), run.report.ecus.map { it.ecu })
+        assertTrue(run.report.vinRead)
+        assertTrue(run.report.complete)
+    }
+
+    @Test
+    fun `a setup command the adapter refuses is reported and the run goes on`() = runTest {
+        val run = probe(twoEcu.filterNot { it.tx == "ATM0" })
+
+        assertEquals(setupWires.associateWith { if (it == "ATM0") "unknown" else "text" }, run.report.setup)
+        assertTrue(run.report.complete)
+    }
+
+    @Test
+    fun `an unexpected exception keeps what was gathered`() = runTest {
+        for (scenario in listOf(Scenario.FULL, Scenario.START_CAPTURE)) {
+            val run = probe(twoEcu, scenario, transport = failingAfter(10, IllegalStateException("7E8 secret")))
+
+            assertFalse(run.report.complete, "$scenario")
+            assertEquals("internal error (IllegalStateException)", run.report.stoppedBecause)
+            assertEquals("ELM327 v1.5", run.report.adapter?.identity)
+            assertEquals(3, run.report.voltage?.reads)
+            assertFalse("secret" in Json.encodeToString(run.report))
+            assertTrue(run.closed)
+            assertEquals(10, TranscriptCodec.decode(run.export()).entries.size)
+        }
+    }
+
+    @Test
+    fun `a cancelled run is not reported as an error`() = runTest {
+        val link = Link(failingAfter(10, CancellationException("cancelled")))
+        val probe = Probe(ElmSession(GuardedTransport(link), { currentTime }), { currentTime })
+        assertTrue(runCatching { probe.run(Scenario.FULL) }.exceptionOrNull() is CancellationException)
+        assertTrue(link.closed)
+    }
+
+    @Test
+    fun `a mode that every ECU refuses is negative`() = runTest {
+        val replies = mapOf(
+            "0A" to reply("0A", "7E8 03 7F 0A 11"),
+            "07" to reply("07", "7E8 03 7F 07 11", "7E9 03 7F 07 11"),
+            "03" to reply("03", "7E8 03 7F 03 78", "7E8 04 43 01 01 43"),
+        )
+        val run = probe(twoEcu.map { replies[it.tx] ?: it }, limits = ProbeLimits(rateRequests = 3, cycleMs = 200))
+
+        assertEquals("negative", run.report.modes["0A"])
+        assertEquals("negative", run.report.modes["07"])
+        assertEquals("data", run.report.modes["03"]) // "response pending", and then the response
+        assertEquals("data", run.report.modes["0900"])
+        assertEquals(mapOf("stored" to listOf("7E8:P0143")), run.report.dtcs)
     }
 
     @Test
@@ -369,6 +511,19 @@ class ProbeTest {
     }
 
     @Test
+    fun `the link settles after an AT command that timed out`() = runTest {
+        val run = probe(
+            twoEcu.map { if (it.tx == "ATE0") it.copy(end = "timeout") else it },
+            Scenario.STANDBY_CHECK,
+        )
+        val at = run.recorded.indexOfFirst { it.tx == "ATE0" }
+        assertEquals("timeout", run.recorded[at].end)
+        assertEquals(5_040L + 300, run.recorded[at + 1].t - run.recorded[at].t)
+        assertEquals("timeout", run.report.setup["ATE0"])
+        assertTrue(run.report.complete)
+    }
+
+    @Test
     fun `start capture sends nothing but ATRV after setup`() = runTest {
         val run = probe(twoEcu, Scenario.START_CAPTURE)
 
@@ -396,6 +551,19 @@ class ProbeTest {
         assertTrue(shutdown.report.complete)
         assertEquals("stopped by user", shutdown.report.stoppedBecause)
         assertEquals(20 - 11, shutdown.report.timeline.size) // after setup and the protocol
+    }
+
+    @Test
+    fun `a stop before the capture begins leaves it incomplete`() = runTest {
+        // During setup, at its last command, and for the shutdown capture also during the search.
+        val stops = listOf(0, 3, 7).map { Scenario.START_CAPTURE to it } +
+            listOf(0, 3, 7, 9, 11).map { Scenario.SHUTDOWN_CAPTURE to it }
+        for ((scenario, commands) in stops) {
+            val run = probe(twoEcu, scenario) { it.size >= commands }
+            assertEquals(commands, run.sent.size, "$scenario")
+            assertEquals("stopped by user", run.report.stoppedBecause, "$scenario after $commands")
+            assertFalse(run.report.complete, "$scenario after $commands")
+        }
     }
 
     @Test
@@ -455,6 +623,25 @@ class ProbeTest {
         assertNull(run.report.stoppedBecause)
         assertTrue(run.sent.none { it.startsWith("09") })
         run.export()
+    }
+
+    @Test
+    fun `shutdown capture starts waiting again when the engine answers`() = runTest {
+        val running = twoEcu.first { it.tx == "010C" }
+        val silent = reply("010C", "NO DATA")
+        // At 80 ms a round, the engine answers for 16 s after the one miss.
+        val entries = twoEcu.filterNot { it.tx == "010C" } + silent + List(200) { running } + silent
+        val limits = ProbeLimits(shutdownCaptureMs = 10_000)
+        val run = probe(entries, Scenario.SHUTDOWN_CAPTURE, limits = limits)
+
+        val timeline = run.report.timeline
+        assertEquals(200, timeline.count { it.kind == "data" })
+        val lastSilence = timeline[timeline.indexOfLast { it.kind == "data" } + 2]
+        assertEquals("no-data", lastSilence.kind)
+        val lasted = timeline.last().t - lastSilence.t
+        assertTrue(abs(lasted - limits.shutdownCaptureMs) <= 40, "lasted $lasted ms")
+        assertTrue(run.report.complete)
+        assertNull(run.report.stoppedBecause)
     }
 
     @Test

@@ -26,13 +26,19 @@ import io.github.sdnick484.dipstick.core.obd.headerKindOf
 import io.github.sdnick484.dipstick.core.obd.parseData
 import io.github.sdnick484.dipstick.core.obd.supportedPids
 import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 enum class Scenario { FULL, START_CAPTURE, SHUTDOWN_CAPTURE, STANDBY_CHECK }
 
+/**
+ * [searchTimeoutMs] is for an automatic search, which tries every protocol. [protocolTryTimeoutMs] is for
+ * each single protocol, when an adapter cannot search.
+ */
 data class ProbeLimits(
     val resetTimeoutMs: Long = 3_000,
     val commandTimeoutMs: Long = 5_000,
-    val searchTimeoutMs: Long = 12_000,
+    val searchTimeoutMs: Long = 30_000,
+    val protocolTryTimeoutMs: Long = 12_000,
     val voltageReads: Int = 20,
     val rateRequests: Int = 30,
     val cycleMs: Long = 20_000,
@@ -41,6 +47,7 @@ data class ProbeLimits(
     val maxCaptureMs: Long = 900_000,
 )
 
+private const val NO_CONNECTION = "could not connect to the adapter"
 private const val NO_ADAPTER = "no adapter answered"
 private const val NO_ECU = "no ECU answered (ignition off?)"
 private const val LINK_LOST = "link lost"
@@ -50,8 +57,12 @@ private const val CAPTURE_LIMIT = "capture limit reached"
 /** The most adapter text that goes in the report. */
 private const val MAX_TEXT = 40
 
-/** Likeliest first: 11-bit and 29-bit CAN, J1850, then ISO 9141 and KWP. */
-private const val FALLBACK_PROTOCOLS = "687921345"
+/** Likeliest first: CAN at 500 kbaud, CAN at 250 kbaud, J1850, then ISO 9141 and KWP. */
+private const val FALLBACK_PROTOCOLS = "678921345"
+
+/** What [ProbeReport.modes] says of a command that every ECU that answered refused. */
+private const val NEGATIVE = "negative"
+private const val NEGATIVE_REPLY = 0x7F
 
 private const val MODE_01_REPLY = 0x41
 private const val BITMAP_BYTES = 4
@@ -63,9 +74,6 @@ private const val MAX_MULTI_PIDS = 6
 private val engineSpeed = Mode01(listOf(0x0C))
 private val protocolNumber = Regex("A?([0-9A-C])")
 private val voltage = Regex("(\\d{1,2}(?:\\.\\d+)?) ?V?", RegexOption.IGNORE_CASE)
-
-/** The user stops these when they have seen enough, so a stop does not make them incomplete. */
-private val captures = setOf(Scenario.START_CAPTURE, Scenario.SHUTDOWN_CAPTURE)
 
 /** Ends a run early. What was gathered is already in the report. */
 private class RunEnded(val reason: String) : Exception()
@@ -82,16 +90,25 @@ class Probe(
 ) {
     private val report = ReportBuilder()
 
+    /** The user stops a capture after seeing enough, so a stop from here on does not make it incomplete. */
+    private var capturing = false
+
     /** How the car's replies are laid out, for `Redactor.export`. Null until the protocol is known. */
     val headerKind: HeaderKind? get() = report.headerKind
 
-    /** Never throws for link or adapter trouble, and always closes the session. */
+    /** Throws nothing but a cancellation, and always closes the session. */
     suspend fun run(scenario: Scenario, limits: ProbeLimits = ProbeLimits()): ProbeReport {
         try {
             Run(limits).perform(scenario)
         } catch (end: RunEnded) {
             report.stoppedBecause = end.reason
-            report.complete = end.reason == STOPPED && scenario in captures
+            report.complete = end.reason == STOPPED && capturing
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Its message could hold anything, so only its type is reported.
+            report.stoppedBecause = "internal error (${e::class.simpleName ?: "unnamed"})"
+            report.complete = false
         } finally {
             session.close()
         }
@@ -116,7 +133,7 @@ class Probe(
             try {
                 session.open()
             } catch (_: IOException) {
-                throw RunEnded(NO_ADAPTER)
+                throw RunEnded(NO_CONNECTION)
             }
             session.settle()
         }
@@ -128,16 +145,25 @@ class Probe(
             report.startedAtMs = reset.sentAtMs
             val earlyIdentity = if (reset.reply.isSilence()) firstContact(At.IDENTIFY) else null
             if (earlyIdentity?.reply?.isSilence() == true) throw RunEnded(NO_ADAPTER)
+            // That may have been the late answer to the reset, with the one to ATI still to come.
+            if (earlyIdentity != null) session.settle()
 
-            listOf(At.ECHO_OFF, At.LINEFEEDS_OFF, At.HEADERS_ON, At.MEMORY_OFF).forEach { ask(it) }
-            report.identity = textOf((earlyIdentity ?: ask(At.IDENTIFY)).reply)
-            report.description = textOf(ask(At.DEVICE_DESCRIPTION).reply)
+            for (command in listOf(At.ECHO_OFF, At.LINEFEEDS_OFF, At.HEADERS_ON, At.MEMORY_OFF)) {
+                ask(command, record = ::addToSetup)
+            }
+            val identity = earlyIdentity ?: ask(At.IDENTIFY, record = ::addToSetup)
+            report.identity = textOf(identity.reply, skip = At.RESET.wire)
+            report.description = textOf(ask(At.DEVICE_DESCRIPTION, record = ::addToSetup).reply)
         }
 
         /** Like [ask], but silence or a dead link is for the caller to judge. */
         private suspend fun firstContact(command: At, timeoutMs: Long = limits.commandTimeoutMs): Exchange {
             endIfStopped()
-            return session.exchange(command, timeoutMs)
+            return exchange(command, timeoutMs).also(::addToSetup)
+        }
+
+        private fun addToSetup(exchange: Exchange) {
+            report.setup[exchange.wire] = exchange.reply.kind
         }
 
         private suspend fun probeEverything() {
@@ -152,20 +178,31 @@ class Probe(
 
         /** Nothing but `ATRV`, so that the car sees no traffic while it cranks. */
         private suspend fun captureStart() {
+            beginCapture()
             val endsAt = clock() + limits.startCaptureMs
             readVoltage(::addToTimeline) { clock() < endsAt }
+        }
+
+        /** A stop that was asked for before this still ends the run as incomplete. */
+        private fun beginCapture() {
+            endIfStopped()
+            capturing = true
         }
 
         /** Watches until the engine has been silent for long enough, and never past the capture limit. */
         private suspend fun captureShutdown() {
             findProtocol()
+            beginCapture()
             progress("Waiting for the engine to stop")
             val limitAt = clock() + limits.maxCaptureMs
             var silenceEndsAt = Long.MAX_VALUE
             val commands = generateSequence { listOf(engineSpeed, At.READ_VOLTAGE) }.flatten()
             for (command in commands.takeWhile { clock() < minOf(silenceEndsAt, limitAt) }) {
                 val exchange = ask(command, record = ::addToTimeline)
-                if (silenceEndsAt == Long.MAX_VALUE && command == engineSpeed && exchange.reply !is Reply.Data) {
+                if (command != engineSpeed) continue
+                if (exchange.reply is Reply.Data) {
+                    silenceEndsAt = Long.MAX_VALUE // One missed reply is not a stopped engine.
+                } else if (silenceEndsAt == Long.MAX_VALUE) {
                     silenceEndsAt = exchange.endedAtMs + limits.shutdownCaptureMs
                 }
             }
@@ -192,16 +229,18 @@ class Probe(
             progress("Finding the protocol")
             val automatic = ask(AtTryProtocol('0')).reply != Reply.Unknown
             val startedAt = clock()
-            var failedAt = startedAt
+            var failed: Exchange? = null
+            val timeoutMs = if (automatic) limits.searchTimeoutMs else limits.protocolTryTimeoutMs
             for (protocol in if (automatic) "0" else FALLBACK_PROTOCOLS) {
                 if (!automatic) ask(AtTryProtocol(protocol))
-                val search = ask(Mode01(listOf(0x00)), limits.searchTimeoutMs)
+                val search = ask(Mode01(listOf(0x00)), timeoutMs)
                 if (search.reply is Reply.Data) {
                     return describeProtocol(protocol, search.endedAtMs - startedAt)
                 }
-                failedAt = search.endedAtMs
+                failed = search
             }
-            report.searchFailedAfterMs = failedAt - startedAt
+            report.searchFailedAfterMs = failed?.let { it.endedAtMs - startedAt }
+            report.searchFailedKind = failed?.reply?.kind
             throw RunEnded(NO_ECU)
         }
 
@@ -242,7 +281,13 @@ class Probe(
         }
 
         private suspend fun askMode(command: Command): Reply =
-            ask(command) { report.modes[it.wire] = it.reply.kind }.reply
+            ask(command) { report.modes[it.wire] = modeKind(it.reply) }.reply
+
+        private fun modeKind(reply: Reply): String {
+            val messages = messagesIn(reply)
+            val refused = messages.isNotEmpty() && messages.all { it.bytes.first() == NEGATIVE_REPLY }
+            return if (refused) NEGATIVE else reply.kind
+        }
 
         private suspend fun readTroubleCodes(name: String, command: Command, replyByte: Int) {
             val messages = messagesIn(askMode(command)).filter { it.bytes.first() == replyByte }
@@ -346,11 +391,16 @@ class Probe(
             timeoutMs: Long = limits.commandTimeoutMs,
             record: (Exchange) -> Unit = {},
         ): Exchange {
-            val exchange = session.exchange(command, timeoutMs)
+            val exchange = exchange(command, timeoutMs)
             record(exchange)
             if (exchange.reply == Reply.Disconnected) throw RunEnded(LINK_LOST)
-            // The car may still be answering, and the next command would get that answer as its own.
-            if (exchange.reply is Reply.Timeout && command !is At) session.settle()
+            return exchange
+        }
+
+        /** After a timeout the answer may still come, and the next command would get it as its own. */
+        private suspend fun exchange(command: Command, timeoutMs: Long): Exchange {
+            val exchange = session.exchange(command, timeoutMs)
+            if (exchange.reply is Reply.Timeout) session.settle()
             return exchange
         }
 
@@ -394,8 +444,9 @@ private val Exchange.endedAtMs: Long get() = sentAtMs + elapsedMs
 
 private fun Reply.isSilence(): Boolean = this is Reply.Timeout || this == Reply.Disconnected
 
-/** The first line of an adapter's own text, cut short. */
-private fun textOf(reply: Reply): String? = (reply as? Reply.Text)?.lines?.first()?.take(MAX_TEXT)
+/** The first line of an adapter's own text, cut short. [skip] is an earlier command that may be echoed first. */
+private fun textOf(reply: Reply, skip: String? = null): String? =
+    (reply as? Reply.Text)?.lines?.firstOrNull { it != skip }?.take(MAX_TEXT)
 
 private fun voltsIn(reply: Reply): Double? =
     textOf(reply)?.let(voltage::matchEntire)?.groupValues?.get(1)?.toDouble()

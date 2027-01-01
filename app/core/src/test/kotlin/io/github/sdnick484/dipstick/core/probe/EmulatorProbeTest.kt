@@ -21,7 +21,6 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
-import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -67,7 +66,7 @@ class EmulatorProbeTest {
             assertFalse(exported.contains(form, ignoreCase = true), "the export holds the VIN")
         }
         // Frame headers split the VIN's bytes, so also rebuild the reply that carried it.
-        assertEquals(FAKE_VIN, vinIn(TranscriptCodec.decode(exported).entries, kind))
+        assertTrue(vinIn(TranscriptCodec.decode(exported).entries, kind) == FAKE_VIN, "the export's 0902 reply was not redacted")
     }
 
     private fun vinIn(entries: List<TranscriptEntry>, kind: HeaderKind): String? {

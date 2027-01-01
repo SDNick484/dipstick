@@ -24,7 +24,8 @@ jobs:
         with:
           python-version: "3.12"
       # A test tool only, under CC BY-NC-SA 4.0: installed here and never copied into the repository.
-      - run: pip install ELM327-emulator==4.0.1
+      # Its setup.py appends GITHUB_RUN_NUMBER to the version, which then no longer matches the pin.
+      - run: env -u GITHUB_RUN_NUMBER pip install ELM327-emulator==4.0.1
       - name: Test, with the emulator running
         run: |
           set -m # otherwise a background job ignores SIGINT

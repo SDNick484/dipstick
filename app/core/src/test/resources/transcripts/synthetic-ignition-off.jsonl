@@ -1,11 +1,11 @@
 {"v":1,"kind":"dipstick-probe","slot":"A","scenario":"full","app":"synthetic"}
-{"t":0,"tx":"ATZ","rx":"\r\rELM327 v1.5\r\r","end":"prompt"}
-{"t":900,"tx":"ATE0","rx":"OK\r\r","end":"prompt"}
-{"t":950,"tx":"ATL0","rx":"OK\r\r","end":"prompt"}
-{"t":1000,"tx":"ATH1","rx":"OK\r\r","end":"prompt"}
-{"t":1050,"tx":"ATM0","rx":"OK\r\r","end":"prompt"}
-{"t":1100,"tx":"ATI","rx":"ELM327 v1.5\r\r","end":"prompt"}
-{"t":1150,"tx":"AT@1","rx":"OBDII to RS232 Interpreter\r\r","end":"prompt"}
-{"t":1200,"tx":"ATRV","rx":"12.4V\r\r","end":"prompt"}
-{"t":1250,"tx":"ATTP0","rx":"OK\r\r","end":"prompt"}
-{"t":1300,"tx":"0100","rx":"SEARCHING...\rUNABLE TO CONNECT\r\r","end":"prompt"}
+{"t":0,"tx":"ATZ","rx":"\r\rELM327 v1.5\r\r","end":"prompt","ms":880}
+{"t":900,"tx":"ATE0","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":950,"tx":"ATL0","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":1000,"tx":"ATH1","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":1050,"tx":"ATM0","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":1100,"tx":"ATI","rx":"ELM327 v1.5\r\r","end":"prompt","ms":30}
+{"t":1150,"tx":"AT@1","rx":"OBDII to RS232 Interpreter\r\r","end":"prompt","ms":30}
+{"t":1200,"tx":"ATRV","rx":"12.4V\r\r","end":"prompt","ms":30}
+{"t":1250,"tx":"ATTP0","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":1300,"tx":"0100","rx":"SEARCHING...\rUNABLE TO CONNECT\r\r","end":"prompt","ms":2180}

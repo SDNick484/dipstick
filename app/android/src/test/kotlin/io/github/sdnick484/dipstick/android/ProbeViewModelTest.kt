@@ -27,21 +27,21 @@ private const val VIN_LIKE = "REALV1N1234567890"
 
 private val oneEcu = """
     {"v":1,"kind":"dipstick-probe","slot":"A","scenario":"full","app":"synthetic"}
-    {"t":0,"tx":"ATZ","rx":"\r\rELM327 v1.5\r\r","end":"prompt"}
-    {"t":0,"tx":"ATE0","rx":"OK\r\r","end":"prompt"}
-    {"t":0,"tx":"ATL0","rx":"OK\r\r","end":"prompt"}
-    {"t":0,"tx":"ATH1","rx":"OK\r\r","end":"prompt"}
-    {"t":0,"tx":"ATM0","rx":"OK\r\r","end":"prompt"}
-    {"t":0,"tx":"ATI","rx":"ELM327 v1.5\r\r","end":"prompt"}
-    {"t":0,"tx":"AT@1","rx":"OBDII to RS232 Interpreter\r\r","end":"prompt"}
-    {"t":0,"tx":"ATRV","rx":"14.1V\r\r","end":"prompt"}
-    {"t":0,"tx":"ATTP0","rx":"OK\r\r","end":"prompt"}
-    {"t":0,"tx":"ATDPN","rx":"A6\r\r","end":"prompt"}
-    {"t":0,"tx":"ATDP","rx":"AUTO, ISO 15765-4 (CAN 11/500)\r\r","end":"prompt"}
-    {"t":0,"tx":"0100","rx":"7E8 06 41 00 00 18 00 00 \r\r","end":"prompt"}
-    {"t":0,"tx":"010C","rx":"7E8 04 41 0C 1A F8 \r\r","end":"prompt"}
-    {"t":0,"tx":"010D","rx":"7E8 03 41 0D 00 \r\r","end":"prompt"}
-    {"t":0,"tx":"0902","rx":"7E8 10 14 49 02 01 54 45 53 \r7E8 21 54 56 31 4E 30 30 30 \r7E8 22 30 30 30 30 30 30 30 \r\r","end":"prompt"}
+    {"t":0,"tx":"ATZ","rx":"\r\rELM327 v1.5\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"ATE0","rx":"OK\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"ATL0","rx":"OK\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"ATH1","rx":"OK\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"ATM0","rx":"OK\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"ATI","rx":"ELM327 v1.5\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"AT@1","rx":"OBDII to RS232 Interpreter\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"ATRV","rx":"14.1V\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"ATTP0","rx":"OK\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"ATDPN","rx":"A6\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"ATDP","rx":"AUTO, ISO 15765-4 (CAN 11/500)\r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"0100","rx":"7E8 06 41 00 00 18 00 00 \r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"010C","rx":"7E8 04 41 0C 1A F8 \r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"010D","rx":"7E8 03 41 0D 00 \r\r","end":"prompt","ms":40}
+    {"t":0,"tx":"0902","rx":"7E8 10 14 49 02 01 54 45 53 \r7E8 21 54 56 31 4E 30 30 30 \r7E8 22 30 30 30 30 30 30 30 \r\r","end":"prompt","ms":40}
 """.trimIndent()
 
 @OptIn(ExperimentalCoroutinesApi::class)

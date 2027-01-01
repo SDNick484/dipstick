@@ -20,10 +20,10 @@ class ReplayTransportTest {
     private val speed = Mode01(listOf(0x0D))
 
     private val entries = listOf(
-        TranscriptEntry(0, "ATI", "ELM327 v1.5\r\r", "prompt"),
-        TranscriptEntry(10, "010C", "7E8 04 41 0C 1A F8 \r\r", "prompt"),
-        TranscriptEntry(20, "010D", "7E8 03", "timeout"),
-        TranscriptEntry(30, "010C", "7E8 04 41 0C 00 00 \r\r", "prompt"),
+        TranscriptEntry(0, "ATI", "ELM327 v1.5\r\r", "prompt", ms = 0),
+        TranscriptEntry(10, "010C", "7E8 04 41 0C 1A F8 \r\r", "prompt", ms = 0),
+        TranscriptEntry(20, "010D", "7E8 03", "timeout", ms = 0),
+        TranscriptEntry(30, "010C", "7E8 04 41 0C 00 00 \r\r", "prompt", ms = 0),
     )
 
     private fun data(line: String) = Reply.Data(listOf(line))
@@ -104,7 +104,7 @@ class ReplayTransportTest {
 
     @Test
     fun `a closed entry delivers its text and closes the link`() = runTest {
-        val transport = ReplayTransport(listOf(TranscriptEntry(0, "010C", "7E8 04", "closed")))
+        val transport = ReplayTransport(listOf(TranscriptEntry(0, "010C", "7E8 04", "closed", ms = 0)))
         val session = session(transport)
         val exchange = session.exchange(rpm)
         assertEquals("7E8 04" to Reply.Disconnected, exchange.raw to exchange.reply)

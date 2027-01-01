@@ -32,7 +32,7 @@ class RedactorTest {
         "48 6B 10 49 02 03 31 4E 31 32 AA \r48 6B 10 49 02 04 33 34 35 36 AA \r" +
         "48 6B 10 49 02 05 37 38 39 30 AA \r\r"
 
-    private fun entry(tx: String, rx: String) = TranscriptEntry(0, tx, rx, "prompt")
+    private fun entry(tx: String, rx: String) = TranscriptEntry(0, tx, rx, "prompt", ms = 0)
 
     private fun redacted(tx: String, rx: String, kind: HeaderKind?) =
         Redactor.redact(listOf(entry(tx, rx)), kind).single().rx
@@ -50,7 +50,7 @@ class RedactorTest {
 
     @Test
     fun `CAN VIN is replaced in the same layout`() {
-        val out = Redactor.redact(listOf(TranscriptEntry(0, "0902", vinReply, "prompt")), CAN_11).single()
+        val out = Redactor.redact(listOf(TranscriptEntry(0, "0902", vinReply, "prompt", ms = 0)), CAN_11).single()
         assertEquals(fakeReply, out.rx)
     }
 
@@ -210,7 +210,7 @@ class RedactorTest {
     @Test
     fun `replies running one behind do not let the VIN out`() {
         assertNothingAfter0902(
-            TranscriptEntry(0, "0900", "", "timeout"),
+            TranscriptEntry(0, "0900", "", "timeout", ms = 0),
             entry("0902", "48 6B 10 49 00 55 40 00 00 AA \r\r"),
             entry("03", legacyRest),
         )
@@ -242,7 +242,7 @@ class RedactorTest {
         val before = listOf(
             entry("ATZ", "\r\rELM327 v1.5\r\r"),
             entry("0900", "7E8 06 49 00 55 40 00 00 \r\r"),
-            TranscriptEntry(0, "010C", "7E8 04", "timeout"),
+            TranscriptEntry(0, "010C", "7E8 04", "timeout", ms = 0),
         )
         val after = listOf(
             entry("010C", rpmReply),

@@ -19,7 +19,10 @@ const val REDACTED = "[redacted]"
 private const val KIND = "dipstick-probe"
 private const val VERSION = 1
 
-/** [slot] is "A", "B", or "C": which car, without naming it. */
+/**
+ * [slot] is "A", "B", or "C": which car, without naming it. [app] is the build that recorded it, as
+ * "dipstick-probe <version>+<commit>".
+ */
 @Serializable
 data class TranscriptHeader(
     val v: Int = VERSION,
@@ -31,10 +34,11 @@ data class TranscriptHeader(
 
 /**
  * One command and its reply. [t] is milliseconds from the first command, and [end] is how the reply
- * ended: "prompt", "timeout", or "closed". [rx] never holds the prompt itself.
+ * ended, [ms] milliseconds after the command was sent: "prompt", "timeout", or "closed". [rx] never
+ * holds the prompt itself.
  */
 @Serializable
-data class TranscriptEntry(val t: Long, val tx: String, val rx: String, val end: String)
+data class TranscriptEntry(val t: Long, val tx: String, val rx: String, val end: String, val ms: Long)
 
 data class Transcript(
     val header: TranscriptHeader,
@@ -84,6 +88,6 @@ class TranscriptRecorder {
             Reply.Disconnected -> "closed"
             else -> "prompt"
         }
-        recorded += TranscriptEntry(exchange.sentAtMs - startMs, exchange.wire, exchange.raw, end)
+        recorded += TranscriptEntry(exchange.sentAtMs - startMs, exchange.wire, exchange.raw, end, exchange.elapsedMs)
     }
 }

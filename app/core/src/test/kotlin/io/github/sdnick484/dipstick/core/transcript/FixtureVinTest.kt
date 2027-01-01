@@ -44,7 +44,7 @@ class FixtureVinTest {
                 .map { Json.parseToJsonElement(it).jsonObject }
             assertEquals(setOf("v", "kind", "slot", "scenario", "app"), lines.first().keys, file.name)
             val entries = lines.drop(1).let { if (it.lastOrNull()?.keys == setOf("report")) it.dropLast(1) else it }
-            entries.forEach { assertEquals(setOf("t", "tx", "rx", "end"), it.keys, file.name) }
+            entries.forEach { assertEquals(setOf("t", "tx", "rx", "end", "ms"), it.keys, file.name) }
             assertEquals(0L, entries.first().getValue("t").jsonPrimitive.long, file.name)
         }
     }

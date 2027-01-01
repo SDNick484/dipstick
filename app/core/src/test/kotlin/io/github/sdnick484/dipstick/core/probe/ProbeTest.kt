@@ -51,7 +51,7 @@ class ProbeTest {
     }
 
     private fun reply(tx: String, vararg lines: String) =
-        TranscriptEntry(0, tx, lines.joinToString("") { "$it\r" } + "\r", "prompt")
+        TranscriptEntry(0, tx, lines.joinToString("") { "$it\r" } + "\r", "prompt", ms = 0)
 
     /** Sees everything written, and whether the link was closed. */
     private class Link(private val inner: Transport) : Transport by inner {

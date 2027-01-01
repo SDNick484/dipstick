@@ -696,6 +696,22 @@ The screen is one Compose column: the blocked reason or the paired-device list, 
 - [ ] **Step 6:** Fill in `docs/probe-results.md`, and update `docs/design.md` with the numbers that were left open: the fast and slow polling rates, whether multi-PID requests and reply counts are used, the `ATRV` rate for the voltage-only stage, and the trip-end timings. If the adapter cannot reach about four requests per second, say so and lengthen the slow interval as section 5 of the design directs.
 - [ ] **Step 7:** Commit and push. Expected: all three jobs green. Log the work in Workbench (`dipstick`), with the PR as the URL and "owner reviews and merges the Phase 0 PR" as what is waiting.
 
+## Changes made during execution
+
+What differs from the task text above.
+
+- The VIN request (`0902`) is the last request of a full run, followed only by an adapter reset (`ATZ`). The export blanks every reply recorded after the first mode 09 request other than `0900`. Reason: a late or split VIN reply could otherwise land in a later entry that the redactor would not recognise.
+- A rebuilt VIN reply has its legacy line checksums and its CAN frame padding set to `00`, because a checksum computed over the real VIN narrows it down.
+- The export also refuses any entry with a line whose last seven bytes look like VIN characters, and any 17-character run of VIN-alphabet characters in the report. Numbers in the report are rounded to three decimals so they cannot trip that check.
+- The session waits for the link to go quiet (`settle`) before its first command, and after an OBD request that timed out.
+- `TranscriptRecorder` takes no clock: times come from the exchanges. `ReplayTransport` gained a reply delay, and in loose mode repeats the last entry for a command.
+- If `ATZ` gets no answer, `ATI` is tried next, and the run ends if that is silent too.
+- A capture ended with Stop counts as complete, and the shutdown capture has a 15 minute limit (`maxCaptureMs`).
+- CAN frames longer than 8 bytes are rejected as malformed.
+- The Android module is included in the build only when an SDK is found, and was compiled and tested in CI only. `minSdk` stayed 34. Connecting to the adapter has a 10 s budget in total. Android unit tests use JUnit 4.
+- The emulator is installed in CI with `GITHUB_RUN_NUMBER` unset, because its build script appends that number to its version.
+- Implementers committed and the controller pushed, except for the Android task, which pushed its own commits to get CI results.
+
 ## Self-Review Notes
 
 - Spec coverage: section 9's Phase 0 list maps to Task 7 (adapter version, protocol, ECUs, supported PIDs, rates, single against multi-PID, timing, `ATRV`, modes 02, 06, and 09, search blocking, and shutdown), Task 6 (transcript and VIN rules from item 9), Task 2 (read-only guard from section 5), Tasks 3 to 5 and 8 (section 8's parser, replay, and emulator tests), and Task 10 (runs, fixtures, and results). The standby check from item 8 is the `STANDBY_CHECK` scenario.

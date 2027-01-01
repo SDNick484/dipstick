@@ -12,6 +12,8 @@ Dipstick is read only: it never clears trouble codes or writes to the car.
 - `scripts/`: repo tooling, including the privacy check.
 - `docs/`: the design doc and plans.
 
+To install and run the probe app, see [docs/probe-runbook.md](docs/probe-runbook.md).
+
 ## Tests
 
 The tests need JDK 21 and no car.

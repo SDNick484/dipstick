@@ -174,7 +174,7 @@ Two Gradle modules, so that everything below the UI is tested on the JVM with no
 
 **Transport.** `Transport` is a byte stream with connect, write, read, and close. There are three
 implementations: Bluetooth SPP, TCP (for the emulator), and replay (a recorded transcript, with
-fault injection). A recording wrapper writes the transcript.
+fault injection). The session hands each exchange to a recorder, which builds the transcript.
 
 **Read only, enforced below the parser.** One class, the guarded transport, owns the only
 reference to the output stream. It accepts a command only if the whole string matches the
@@ -307,6 +307,11 @@ applications are host-side steps for the first deploy, and are not in this repo.
 - No GPS, no location permission, and no Wi-Fi or cell identifiers.
 - The VIN never leaves the phone and is never written to a transcript, a log, or an upload. The
   server knows a car only by its nickname.
+- The probe redacts at export, from a recording held only in memory. A full run asks for the VIN
+  last, and the export blanks every reply recorded after the first mode 09 request other than
+  `0900`, so a late or split VIN reply cannot land in an entry the redactor does not recognise. In
+  a rebuilt VIN reply, the legacy line checksums and the CAN frame padding are set to `00`, because
+  a checksum computed over the real VIN narrows it down.
 - The repo holds no tokens, hostnames, addresses, VINs, or real names. Tests use nicknames such as
   "Car A", and hosts such as `app.example.com`.
 - Server logs go through `logsafe`. The app logs no payloads in release builds.

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -115,6 +116,13 @@ class RedactorTest {
         val expected = "7E9 03 7F 09 78 00 00 00 00 \r7E8 10 17 49 02 01 00 00 00 \r" +
             "7E8 21 54 45 53 54 56 31 4E \r7E8 22 30 30 30 30 30 30 30 \r7E8 23 30 30 30 00 00 00 00 \r\r"
         assertEquals(expected, redacted("0902", reply, CAN_11))
+    }
+
+    @Test
+    fun `a CAN negative response of any length but three is a placeholder`() {
+        assertEquals(REDACTED, redacted("0902", "7E8 07 7F 09 78 37 38 39 30 \r$vinReply", CAN_11))
+        assertEquals(REDACTED, redacted("0902", "7E8 02 7F 09 \r$vinReply", CAN_11))
+        assertEquals("7E8 03 7F 09 78 \r$fakeReply", redacted("0902", "7E8 03 7F 09 78 \r$vinReply", CAN_11))
     }
 
     @Test
@@ -299,6 +307,36 @@ class RedactorTest {
     }
 
     @Test
+    fun `a whole single frame with uniform padding is not a fragment`() {
+        val lines = listOf(
+            "7E8 04 41 42 36 42 55 55 55",
+            "7E8 04 41 31 34 35 55 55 55",
+            "7E8 07 41 42 43 44 45 46 47", // nothing after the stated bytes
+            "7E8 06 41 42 43 44 45 46 47", // one byte after them
+        )
+        val all = lines + lines.map { it.replace("7E8", "18 DA F1 10") }
+        for (line in all + all.map { it.replace(" ", "") } + all.map { it.lowercase() }) {
+            assertEquals(emptyList<Int>(), fragments(entry("0142", "$line \r\r")), line)
+        }
+    }
+
+    @Test
+    fun `anything short of a whole single frame is still a fragment`() {
+        val lines = listOf(
+            "7E8 21 4C 56 31 4E 31 32 33", // a consecutive frame
+            "7E8 03 41 42 36 42 55 55 55", // the bytes after the stated ones differ
+            "7E8 04 41 42 36 42 55 55 56",
+            "7E8 00 41 42 36 42 55 55 55", // no length
+            "7E8 08 41 42 36 42 55 55 55", // too long for a single frame
+            "7E8 04 41 42 36 42 55 55 55 55 41 42 43 44 45 46", // more than 8 bytes
+            "04 41 42 36 42 55 55 55", // no header
+        )
+        for (line in lines + lines.map { it.replace("7E8", "18 DA F1 10") }) {
+            assertEquals(listOf(0), fragments(entry("0142", "$line \r\r")), line)
+        }
+    }
+
+    @Test
     fun `the rebuilt fake VIN is not a fragment but other 0902 frames are`() {
         assertEquals(emptyList<Int>(), fragments(entry("0902", fakeReply)))
         assertEquals(listOf(0), fragments(entry("010C", fakeReply)))
@@ -380,5 +418,32 @@ class RedactorTest {
             listOf(fakeReply, REDACTED),
             TranscriptCodec.decode(text).entries.map { it.rx },
         )
+    }
+
+    @Test
+    fun `a blanked export keeps everything but the replies`() {
+        val fine = JsonObject(mapOf("complete" to JsonPrimitive(true)))
+        val leaking = transcript(
+            entry("ATI", "$REAL_VIN\r\r"),
+            TranscriptEntry(120, "010C", "$orphan \r", "timeout", ms = 5_000),
+            entry("0902", vinReply),
+            report = fine,
+        )
+        assertThrows<VinLeakException> { Redactor.export(leaking, CAN_11) }
+
+        for (kind in HeaderKind.entries + null) {
+            val out = TranscriptCodec.decode(Redactor.exportBlanked(leaking, kind))
+            assertEquals(leaking.copy(entries = leaking.entries.map { it.copy(rx = REDACTED) }), out)
+            assertEquals(emptySet<String>(), Redactor.findVins(out.entries))
+            assertEquals(emptyList<Int>(), Redactor.findVinFragments(out.entries))
+        }
+    }
+
+    @Test
+    fun `a blanked export leaves out a report that may hold the VIN`() {
+        val report = JsonObject(mapOf("identity" to JsonPrimitive("id $REAL_VIN")))
+        val text = Redactor.exportBlanked(transcript(entry("ATI", "$REAL_VIN\r\r"), report = report), CAN_11)
+        assertNull(TranscriptCodec.decode(text).report)
+        assertFalse(REAL_VIN in text)
     }
 }

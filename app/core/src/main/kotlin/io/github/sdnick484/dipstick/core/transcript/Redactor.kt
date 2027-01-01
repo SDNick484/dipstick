@@ -26,9 +26,13 @@ private val rawLine = Regex("[^\r\n]+")
 
 /** A CAN continuation frame carries seven bytes of the message, and 0x55 is a common padding byte. */
 private const val FRAGMENT_BYTES = 7
+private const val CAN_FRAME_BYTES = 8
 private const val PADDING = 0x55
 private const val MAX_PADDING = 3
 private val vinChar = Regex(VIN_CHAR)
+
+/** `7F`, the mode that was asked for, and the reason. */
+private const val NEGATIVE_BYTES = 3
 
 /** The progress lines that carry nothing else. */
 private val progressLine = Regex("SEARCHING\\.*|BUS INIT[:. ]*OK", RegexOption.IGNORE_CASE)
@@ -87,8 +91,8 @@ object Redactor {
 
     /**
      * The indexes of the entries with a line that could be part of a VIN: a frame ending in seven
-     * VIN characters, even one with no first frame to reassemble it from. Only the reply that holds
-     * the whole of [FAKE_VIN] is exempt.
+     * VIN characters, even one with no first frame to reassemble it from. A whole CAN single frame is
+     * exempt, and so is the reply that holds the whole of [FAKE_VIN].
      */
     fun findVinFragments(entries: List<TranscriptEntry>): List<Int> = entries.indices.filter { index ->
         val entry = entries[index]
@@ -103,6 +107,20 @@ object Redactor {
         if (transcript.report?.let(::reportHoldsVin) == true) throw VinLeakException()
         return TranscriptCodec.encode(transcript.copy(entries = entries))
     }
+
+    /**
+     * For a transcript that [export] refuses: it is encoded with every reply replaced by [REDACTED],
+     * which leaves what was sent, when, and how each exchange ended. The report is left out if it may
+     * hold a VIN. Never throws [VinLeakException]. [kind] is taken to match [export], and changes
+     * nothing, because no reply is read.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun exportBlanked(transcript: Transcript, kind: HeaderKind?): String = TranscriptCodec.encode(
+        transcript.copy(
+            entries = transcript.entries.map { it.copy(rx = REDACTED) },
+            report = transcript.report?.takeUnless(::reportHoldsVin),
+        ),
+    )
 }
 
 private val vinWindow = Regex("(?=$VIN_CHAR{17})")
@@ -120,9 +138,22 @@ private fun isFragment(line: String): Boolean {
     val text = line.filterNot { it == '\u0000' || it == '>' }
     if (!hexLine.matches(text)) return false
     val digits = text.filterNot { it == ' ' }
-    if (digits.length < 2 * FRAGMENT_BYTES) return false
+    if (digits.length < 2 * FRAGMENT_BYTES || isSingleFrame(digits)) return false
     val last = digits.takeLast(2 * FRAGMENT_BYTES).chunked(2).map { it.toInt(16) }
     return last.all { vinChar.matches(it.toChar().toString()) } && last.count { it == PADDING } <= MAX_PADDING
+}
+
+/**
+ * Whether [digits] are one whole CAN single frame: an 11-bit or 29-bit header, a length of 1 to 7, that
+ * many bytes, and then nothing but one padding value. It is too short to hold a VIN, and it is not part
+ * of a longer message.
+ */
+private fun isSingleFrame(digits: String): Boolean {
+    // A header of 3 digits makes the number of digits odd, and one of 8 makes it even.
+    val frame = digits.drop(if (digits.length % 2 == 1) 3 else 8).chunked(2).map { it.toInt(16) }
+    val stated = frame.firstOrNull() ?: return false
+    if (stated !in 1 until CAN_FRAME_BYTES || frame.size !in stated + 1..CAN_FRAME_BYTES) return false
+    return frame.drop(1 + stated).distinct().size <= 1
 }
 
 /** A `0902` reply that rebuilding would not change: every byte is understood and the VIN is the fake. */
@@ -164,8 +195,10 @@ private fun replaceVins(entry: TranscriptEntry, kind: HeaderKind): String? {
     val out = StringBuilder(entry.rx)
     var replaced = false
     for (all in messages.groupBy { it.ecu }.values) {
-        // A negative response, such as "response pending", carries no VIN.
-        val group = all.filterNot { it.toMessage().bytes.take(2) == listOf(0x7F, 0x09) }
+        // A negative response, such as "response pending", carries no VIN. On CAN it is exactly three
+        // bytes, and a longer one holds something else.
+        val (negative, group) = all.partition { it.toMessage().bytes.take(2) == listOf(0x7F, 0x09) }
+        if (kind != HeaderKind.LEGACY && negative.any { it.bytes.size != NEGATIVE_BYTES }) return null
         if (group.isEmpty()) continue
         // Each needs its type and the number or count that follows it.
         if (group.any { it.bytes.size < 3 || it.toMessage().bytes.take(2) != listOf(0x49, 0x02) }) return null

@@ -88,12 +88,38 @@ class RedactorTest {
 
     @Test
     fun `legacy VIN is replaced and the padding stays`() {
-        val expected = "48 6B 10 49 02 01 00 00 00 54 AA \r48 6B 10 49 02 02 45 53 54 56 AA \r" +
-            "48 6B 10 49 02 03 31 4E 30 30 AA \r48 6B 10 49 02 04 30 30 30 30 AA \r" +
-            "48 6B 10 49 02 05 30 30 30 30 AA \r\r"
+        val expected = "48 6B 10 49 02 01 00 00 00 54 00 \r48 6B 10 49 02 02 45 53 54 56 00 \r" +
+            "48 6B 10 49 02 03 31 4E 30 30 00 \r48 6B 10 49 02 04 30 30 30 30 00 \r" +
+            "48 6B 10 49 02 05 30 30 30 30 00 \r\r"
         val out = redacted("0902", legacyReply, LEGACY)
         assertEquals(expected, out)
         assertEquals(FAKE_VIN, decodeVin(messages(out, LEGACY)))
+    }
+
+    @Test
+    fun `legacy checksums, which were computed over the VIN, become 00`() {
+        var line = 0
+        val checksums = listOf("1F", "2E", "3D", "4C", "5B")
+        val reply = Regex("AA").replace(legacyReply) { checksums[line++] }
+        assertEquals(redacted("0902", legacyReply, LEGACY), redacted("0902", reply, LEGACY))
+        val kept = redacted("0902", reply, LEGACY).trim().split("\r").map { it.trim().takeLast(2) }
+        assertEquals(List(5) { "00" }, kept)
+    }
+
+    @Test
+    fun `CAN padding becomes 00`() {
+        // Three 00 before the VIN push it into a fourth frame with four stale bytes after it. A second
+        // ECU's "response pending" has stale bytes too.
+        val reply = "7E9 03 7F 09 78 39 30 41 42 \r7E8 10 17 49 02 01 00 00 00 \r" +
+            "7E8 21 52 45 41 4C 56 31 4E \r7E8 22 31 32 33 34 35 36 37 \r7E8 23 38 39 30 37 38 39 30 \r\r"
+        val expected = "7E9 03 7F 09 78 00 00 00 00 \r7E8 10 17 49 02 01 00 00 00 \r" +
+            "7E8 21 54 45 53 54 56 31 4E \r7E8 22 30 30 30 30 30 30 30 \r7E8 23 30 30 30 00 00 00 00 \r\r"
+        assertEquals(expected, redacted("0902", reply, CAN_11))
+    }
+
+    @Test
+    fun `a 49 02 answer too short to be numbered is a placeholder`() {
+        assertEquals(REDACTED, redacted("0902", "7E8 02 49 02 \r$vinReply", CAN_11))
     }
 
     @Test
@@ -156,37 +182,92 @@ class RedactorTest {
     private val lateFrames = "$orphan \r7E8 22 34 35 36 37 38 39 30 \r\r"
     private val rpmReply = "7E8 04 41 0C 1A F8 \r\r"
 
-    @Test
-    fun `an unfinished mode 09 exchange taints the next reply`() {
-        val out = Redactor.redact(
-            listOf(
-                TranscriptEntry(0, "0902", firstFrame, "timeout"),
-                TranscriptEntry(1, "03", lateFrames, "prompt"),
-                TranscriptEntry(2, "010C", rpmReply, "prompt"),
-            ),
-            CAN_11,
-        )
-        assertEquals(listOf(REDACTED, REDACTED, rpmReply), out.map { it.rx })
+    private fun legacyLine(number: Int) = legacyReply.split("\r")[number - 1]
+
+    private val legacyRest = (2..5).joinToString("") { "${legacyLine(it)}\r" } + "\r"
+
+    /** Redacts and exports, and checks that no four characters of the stand-in VIN got out. */
+    private fun assertNothingAfter0902(vararg entries: TranscriptEntry) {
+        val first = entries.indexOfFirst { it.tx == "0902" }
+        val out = Redactor.redact(entries.toList(), LEGACY)
+        assertTrue(out.drop(first + 1).isNotEmpty())
+        assertEquals(emptyList<String>(), out.drop(first + 1).map { it.rx }.filter { it != REDACTED })
+
+        val windows = REAL_VIN.windowed(4)
+        val hexWindows = windows.map { window -> window.map { "%02X".format(it.code) }.joinToString("") }
+        val unredacted = entries.joinToString { it.rx }.replace(" ", "")
+        assertTrue(hexWindows.any { it in unredacted }, "the case holds no VIN to begin with")
+
+        val text = Redactor.export(transcript(*entries), LEGACY).replace(" ", "")
+        assertEquals(emptyList<String>(), (windows + hexWindows).filter { it in text })
     }
 
     @Test
-    fun `the taint lasts until a prompt`() {
-        val out = Redactor.redact(
-            listOf(
-                TranscriptEntry(0, "0902", firstFrame, "timeout"),
-                TranscriptEntry(1, "03", lateFrames, "timeout"),
-                TranscriptEntry(2, "07", "7E8 02 47 00 \r\r", "prompt"),
-                TranscriptEntry(3, "010C", rpmReply, "prompt"),
-            ),
-            CAN_11,
-        )
-        assertEquals(listOf(REDACTED, REDACTED, REDACTED, rpmReply), out.map { it.rx })
+    fun `a legacy VIN reply split by a stray prompt does not get out`() {
+        assertNothingAfter0902(entry("0902", "${legacyLine(1)} \r"), entry("03", legacyRest))
     }
 
     @Test
-    fun `a mode 09 exchange that reached its prompt taints nothing`() {
-        val out = Redactor.redact(listOf(entry("0902", vinReply), entry("010C", rpmReply)), CAN_11)
-        assertEquals(listOf(fakeReply, rpmReply), out.map { it.rx })
+    fun `replies running one behind do not let the VIN out`() {
+        assertNothingAfter0902(
+            TranscriptEntry(0, "0900", "", "timeout"),
+            entry("0902", "48 6B 10 49 00 55 40 00 00 AA \r\r"),
+            entry("03", legacyRest),
+        )
+    }
+
+    @Test
+    fun `a whole VIN reply under another command does not get out`() {
+        assertNothingAfter0902(entry("0902", "NO DATA\r\r"), entry("ATRV", legacyReply))
+    }
+
+    @Test
+    fun `a VIN reply with a repeated line does not get out`() {
+        assertNothingAfter0902(
+            entry("0902", "${legacyLine(1)} \r"),
+            entry("03", "${legacyLine(2)}\r$legacyRest"),
+        )
+    }
+
+    @Test
+    fun `VIN lines before an error text do not get out`() {
+        assertNothingAfter0902(
+            entry("0902", "${legacyLine(1)} \r"),
+            entry("03", "${legacyRest.trimEnd()} <DATA ERROR\r\r"),
+        )
+    }
+
+    @Test
+    fun `entries before the VIN request are unchanged and all after it are placeholders`() {
+        val before = listOf(
+            entry("ATZ", "\r\rELM327 v1.5\r\r"),
+            entry("0900", "7E8 06 49 00 55 40 00 00 \r\r"),
+            TranscriptEntry(0, "010C", "7E8 04", "timeout"),
+        )
+        val after = listOf(
+            entry("010C", rpmReply),
+            entry("0900", "7E8 06 49 00 55 40 00 00 \r\r"),
+            entry("0902", vinReply),
+            entry("ATI", "ELM327 v1.5\r\r"),
+        )
+        val out = Redactor.redact(before + entry("0902", vinReply) + after, CAN_11)
+        assertEquals(before.map { it.rx } + fakeReply + after.map { REDACTED }, out.map { it.rx })
+    }
+
+    @Test
+    fun `any other mode 09 request starts the placeholders`() {
+        val out = Redactor.redact(listOf(entry("0904", "x\r"), entry("0902", vinReply)), CAN_11)
+        assertEquals(listOf(REDACTED, REDACTED), out.map { it.rx })
+    }
+
+    @Test
+    fun `a transcript that asks only 0900 of mode 09 is unchanged`() {
+        val entries = listOf(
+            entry("0900", "7E8 06 49 00 55 40 00 00 \r\r"),
+            entry("010C", rpmReply),
+            entry("03", "7E8 02 43 00 \r\r"),
+        )
+        assertEquals(entries, Redactor.redact(entries, CAN_11))
     }
 
     private fun fragments(vararg entries: TranscriptEntry) = Redactor.findVinFragments(entries.toList())
@@ -281,8 +362,13 @@ class RedactorTest {
         reports.forEach { report ->
             assertThrows<VinLeakException> { Redactor.export(transcript(report = report), CAN_11) }
         }
-        val fine = JsonObject(mapOf("vin" to JsonPrimitive(FAKE_VIN), "id" to JsonPrimitive("X$REAL_VIN")))
+        val fine = JsonObject(mapOf("vin" to JsonPrimitive(FAKE_VIN), "id" to JsonPrimitive("A".repeat(16))))
         Redactor.export(transcript(report = fine), CAN_11)
+        // Standing against other characters does not hide a VIN, and only the fake itself is allowed.
+        listOf("X$REAL_VIN", "x$REAL_VIN", "${REAL_VIN}9", "X$FAKE_VIN").forEach { value ->
+            val report = JsonObject(mapOf("id" to JsonPrimitive(value)))
+            assertThrows<VinLeakException>(value) { Redactor.export(transcript(report = report), CAN_11) }
+        }
     }
 
     @Test

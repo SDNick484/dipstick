@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -21,9 +22,15 @@ class FixtureVinTest {
     fun `no committed transcript holds a VIN`() {
         assertTrue(fixtures.isNotEmpty(), "no transcripts found")
         for (file in fixtures) {
-            val entries = TranscriptCodec.decode(file.readText()).entries
+            val transcript = TranscriptCodec.decode(file.readText())
+            val entries = transcript.entries
             assertTrue(setOf(FAKE_VIN).containsAll(Redactor.findVins(entries)), "a VIN in ${file.name}")
             assertEquals(emptyList<Int>(), Redactor.findVinFragments(entries), "a VIN fragment in ${file.name}")
+            assertFalse(transcript.report?.let(::reportHoldsVin) == true, "a VIN in the report of ${file.name}")
+            val request = entries.indexOfFirst { it.tx.startsWith("09") && it.tx != "0900" }
+            if (request >= 0) {
+                entries.drop(request + 1).forEach { assertEquals(REDACTED, it.rx, "${file.name}: ${it.tx}") }
+            }
             entries.filter { it.tx.startsWith("09") && it.tx != "0900" && it.tx != "0902" }
                 .forEach { assertEquals(REDACTED, it.rx, "${file.name}: ${it.tx}") }
         }

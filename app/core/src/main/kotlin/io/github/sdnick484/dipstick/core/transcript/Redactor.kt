@@ -7,10 +7,7 @@ import io.github.sdnick484.dipstick.core.obd.HeaderKind
 import io.github.sdnick484.dipstick.core.obd.Parsed
 import io.github.sdnick484.dipstick.core.obd.decodeVin
 import io.github.sdnick484.dipstick.core.obd.parseData
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /** A transcript still holds something that looks like a VIN. It carries no text, so no log can. */
 class VinLeakException : IllegalStateException()
@@ -38,26 +35,25 @@ private val progressLine = Regex("SEARCHING\\.*|BUS INIT[:. ]*OK", RegexOption.I
 
 object Redactor {
     /**
-     * Removes the VIN from the replies to mode 09. A `0900` bitmap is kept and a `0902` VIN becomes
-     * [FAKE_VIN], but only when every byte of the reply is understood under [kind]. Anything else from
-     * mode 09 becomes [REDACTED].
+     * Removes the VIN. It can only be on the wire once mode 09 has been asked for something other
+     * than its `0900` bitmap, and a late, split, or misread reply can put it anywhere after that. So
+     * the first such reply is rewritten or dropped, and every reply after it becomes [REDACTED],
+     * whatever was asked. A session that wants the rest of its replies asks for the VIN last.
      *
-     * A mode 09 exchange that did not reach its prompt may still be sending, so every reply after it
-     * becomes [REDACTED] too, up to and including the first one that ends at a prompt.
+     * A `0900` bitmap is kept and a `0902` VIN becomes [FAKE_VIN], but only when every byte of the
+     * reply is understood under [kind]. Anything else from mode 09 becomes [REDACTED].
      */
     fun redact(entries: List<TranscriptEntry>, kind: HeaderKind?): List<TranscriptEntry> {
-        var tainted = false
-        return entries.map { entry ->
-            val mode09 = entry.tx.startsWith("09")
+        val request = entries.indexOfFirst { it.tx.startsWith("09") && it.tx != "0900" }
+        return entries.mapIndexed { index, entry ->
             val safe = when {
-                tainted -> null
-                !mode09 -> entry.rx
+                request >= 0 && index > request -> null
+                !entry.tx.startsWith("09") -> entry.rx
                 kind == null -> null
                 entry.tx == "0900" -> entry.rx.takeIf { isSupportBitmap(entry, kind) }
                 entry.tx == "0902" -> replaceVins(entry, kind)
                 else -> null
             }
-            if (entry.end == "prompt") tainted = false else if (mode09) tainted = true
             entry.copy(rx = safe ?: REDACTED)
         }
     }
@@ -104,16 +100,20 @@ object Redactor {
         val entries = redact(transcript.entries, kind)
         if (findVins(entries).any { it != FAKE_VIN }) throw VinLeakException()
         if (findVinFragments(entries).isNotEmpty()) throw VinLeakException()
-        if (transcript.report?.let(::holdsVin) == true) throw VinLeakException()
+        if (transcript.report?.let(::reportHoldsVin) == true) throw VinLeakException()
         return TranscriptCodec.encode(transcript.copy(entries = entries))
     }
+}
 
-    // Looks at the strings themselves: in encoded JSON, the "n" of "\n" would hide the start of one.
-    private fun holdsVin(element: JsonElement): Boolean = when (element) {
-        is JsonObject -> element.any { (key, value) -> holdsVin(JsonPrimitive(key)) || holdsVin(value) }
-        is JsonArray -> element.any(::holdsVin)
-        is JsonPrimitive -> vinToken.findAll(element.content).any { it.value != FAKE_VIN }
-    }
+private val vinWindow = Regex("(?=$VIN_CHAR{17})")
+
+/**
+ * Whether the encoded report has seventeen VIN characters in a row, whatever surrounds them, other
+ * than [FAKE_VIN] itself. Encoding escapes none of those characters, so a string cannot hide one.
+ */
+internal fun reportHoldsVin(report: JsonObject): Boolean {
+    val text = report.toString()
+    return vinWindow.findAll(text).any { !text.startsWith(FAKE_VIN, it.range.first) }
 }
 
 private fun isFragment(line: String): Boolean {
@@ -137,8 +137,13 @@ private class RawByte(val high: Int, val low: Int, rx: CharSequence) {
 private class RawMessage(val ecu: String, val total: Int) {
     val bytes = mutableListOf<RawByte>()
 
+    /** Bytes of this message's frames that are not part of it: CAN padding or a legacy checksum. */
+    val unused = mutableListOf<RawByte>()
+
     fun add(data: List<RawByte>) {
-        bytes += data.take(total - bytes.size)
+        val used = data.take(total - bytes.size)
+        bytes += used
+        unused += data.drop(used.size)
     }
 
     fun toMessage() = EcuMessage(ecu, bytes.map { it.value })
@@ -149,7 +154,11 @@ private fun isSupportBitmap(entry: TranscriptEntry, kind: HeaderKind): Boolean {
     return messages.isNotEmpty() && messages.all { it.toMessage().bytes.take(2) == listOf(0x49, 0x00) }
 }
 
-/** The reply with each ECU's VIN digits overwritten by [FAKE_VIN], or null if that cannot be done. */
+/**
+ * The reply with each ECU's VIN digits overwritten by [FAKE_VIN], or null if that cannot be done.
+ * Bytes outside the messages become 00: padding can be left over from the VIN, and a legacy checksum
+ * was computed over it.
+ */
 private fun replaceVins(entry: TranscriptEntry, kind: HeaderKind): String? {
     val messages = locate(entry, kind) ?: return null
     val out = StringBuilder(entry.rx)
@@ -158,7 +167,8 @@ private fun replaceVins(entry: TranscriptEntry, kind: HeaderKind): String? {
         // A negative response, such as "response pending", carries no VIN.
         val group = all.filterNot { it.toMessage().bytes.take(2) == listOf(0x7F, 0x09) }
         if (group.isEmpty()) continue
-        if (group.any { it.toMessage().bytes.take(2) != listOf(0x49, 0x02) }) return null
+        // Each needs its type and the number or count that follows it.
+        if (group.any { it.bytes.size < 3 || it.toMessage().bytes.take(2) != listOf(0x49, 0x02) }) return null
         if (decodeVin(group.map { it.toMessage() }) == null) return null
 
         // The same bytes decodeVin read: after the three that number each message, and any padding.
@@ -171,6 +181,10 @@ private fun replaceVins(entry: TranscriptEntry, kind: HeaderKind): String? {
             out.setCharAt(byte.low, digits[1])
         }
         replaced = true
+    }
+    for (byte in messages.flatMap { it.unused }) {
+        out.setCharAt(byte.high, '0')
+        out.setCharAt(byte.low, '0')
     }
     return out.toString().takeIf { replaced }
 }
@@ -200,8 +214,8 @@ private fun locate(entry: TranscriptEntry, kind: HeaderKind): List<RawMessage>? 
         fun text(from: Int, to: Int) = digits.subList(from, to).map { rx[it] }.joinToString("").uppercase()
 
         if (kind == HeaderKind.LEGACY) {
-            val data = bytes(6).dropLast(1)
-            messages += RawMessage(text(4, 6), data.size).apply { add(data) }
+            val data = bytes(6)
+            messages += RawMessage(text(4, 6), data.size - 1).apply { add(data) } // the last is the checksum
             continue
         }
         val headerDigits = if (kind == HeaderKind.CAN_11) 3 else 8

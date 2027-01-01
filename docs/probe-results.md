@@ -2,7 +2,9 @@
 
 What the probe measured, filled in from the exported files after the car runs (see [probe-runbook.md](probe-runbook.md)).
 
-Each file's last line is `{"report": ...}`. The field names below are fields of that object. The lines before it are the transcript: one entry per command, with `t` (ms from the first command), `tx`, `rx`, and `end`.
+Each file's last line is `{"report": ...}`. The field names below are fields of that object. The lines before it are the transcript: one entry per command, with `t` (ms from the first command), `ms` (how long the exchange took), `tx`, `rx`, and `end`. The first line is the header, whose `app` value carries the build's short commit.
+
+A file ending in `-blanked.jsonl` has every reply left out, because the export check suspected a VIN.
 
 To read a report, in the Gentoo WSL terminal, from the repo root:
 
@@ -22,6 +24,9 @@ Facts that do not depend on the car. If one unit behaves differently, note it in
 | Accepts `ATAT2` | `rates`, `timing-auto2`: 0 requests means refused | to be filled in after the run |
 | Accepts `ATS0` | `rates`, `spaces-off`: 0 requests means refused | to be filled in after the run |
 | Accepts a reply count (`010C1`) | `rates`, `single-count`: `supported` | to be filled in after the run |
+| Accepts `ATM0` | `setup`: the kind of reply to `ATM0` (`unknown` means refused) | to be filled in after the run |
+
+If `ATM0` is refused, a successful protocol search may be saved in the adapter's own memory.
 
 ## Car slot A
 
@@ -33,7 +38,7 @@ to be filled in after the run
 
 ### Protocol and search time
 
-From `protocol.number`, `protocol.description`, `protocol.headerKind`, and `protocol.searchMs` in the engine-idling full probe, and `searchFailedAfterMs` in the ignition-off full probe.
+From `protocol.number`, `protocol.description`, `protocol.headerKind`, and `protocol.searchMs` in the engine-idling full probe, and `searchFailedAfterMs` and `searchFailedKind` in the ignition-off full probe.
 
 to be filled in after the run
 
@@ -55,7 +60,7 @@ to be filled in after the run
 
 ### Modes answered
 
-From `modes` (command to reply kind: `0900`, `0902`, `03`, `07`, `0A`, `0600`, and `020200`) and `vinRead` in the engine-idling full probe.
+From `modes` (command to reply kind: `0900`, `0902`, `03`, `07`, `0A`, `0600`, and `020200`) and `vinRead` in the engine-idling full probe. A kind of `negative` means the ECU answered with a refusal.
 
 to be filled in after the run
 
@@ -101,7 +106,7 @@ to be filled in after the run
 
 ### Protocol and search time
 
-From `protocol.number`, `protocol.description`, `protocol.headerKind`, and `protocol.searchMs` in the engine-idling full probe, and `searchFailedAfterMs` in the ignition-off full probe.
+From `protocol.number`, `protocol.description`, `protocol.headerKind`, and `protocol.searchMs` in the engine-idling full probe, and `searchFailedAfterMs` and `searchFailedKind` in the ignition-off full probe.
 
 to be filled in after the run
 
@@ -119,7 +124,7 @@ to be filled in after the run
 
 ### Modes answered
 
-From `modes` and `vinRead` in the engine-idling full probe.
+From `modes` (`negative` means the ECU refused) and `vinRead` in the engine-idling full probe.
 
 to be filled in after the run
 
@@ -157,7 +162,7 @@ to be filled in after the run
 
 ## Car slot C
 
-Best effort. "no ECU answered" with the engine running is a complete answer here.
+For the truck, in whichever slot it is, best effort: "no ECU answered" with the engine running is a complete answer.
 
 ### Adapter identity
 
@@ -167,7 +172,7 @@ to be filled in after the run
 
 ### Protocol and search time
 
-From `protocol.number`, `protocol.description`, `protocol.headerKind`, and `protocol.searchMs` in the engine-idling full probe, and `searchFailedAfterMs` in any run that found no ECU.
+From `protocol.number`, `protocol.description`, `protocol.headerKind`, and `protocol.searchMs` in the engine-idling full probe, and `searchFailedAfterMs` and `searchFailedKind` in any run that found no ECU.
 
 to be filled in after the run
 
@@ -185,7 +190,7 @@ to be filled in after the run
 
 ### Modes answered
 
-From `modes` and `vinRead` in the engine-idling full probe.
+From `modes` (`negative` means the ECU refused) and `vinRead` in the engine-idling full probe.
 
 to be filled in after the run
 

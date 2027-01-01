@@ -703,7 +703,7 @@ What differs from the task text above.
 - The VIN request (`0902`) is the last request of a full run, followed only by an adapter reset (`ATZ`). The export blanks every reply recorded after the first mode 09 request other than `0900`. Reason: a late or split VIN reply could otherwise land in a later entry that the redactor would not recognise.
 - A rebuilt VIN reply has its legacy line checksums and its CAN frame padding set to `00`, because a checksum computed over the real VIN narrows it down.
 - The export also refuses any entry with a line whose last seven bytes look like VIN characters, and any 17-character run of VIN-alphabet characters in the report. Numbers in the report are rounded to three decimals so they cannot trip that check.
-- The session waits for the link to go quiet (`settle`) before its first command, and after an OBD request that timed out.
+- The session waits for the link to go quiet (`settle`) before its first command, and after any exchange that timed out.
 - `TranscriptRecorder` takes no clock: times come from the exchanges. `ReplayTransport` gained a reply delay, and in loose mode repeats the last entry for a command.
 - If `ATZ` gets no answer, `ATI` is tried next, and the run ends if that is silent too.
 - A capture ended with Stop counts as complete, and the shutdown capture has a 15 minute limit (`maxCaptureMs`).
@@ -711,6 +711,11 @@ What differs from the task text above.
 - The Android module is included in the build only when an SDK is found, and was compiled and tested in CI only. `minSdk` stayed 34. Connecting to the adapter has a 10 s budget in total. Android unit tests use JUnit 4.
 - The emulator is installed in CI with `GITHUB_RUN_NUMBER` unset, because its build script appends that number to its version.
 - Implementers committed and the controller pushed, except for the Android task, which pushed its own commits to get CI results.
+- `BUS INIT: ... OK` banner lines are dropped, and a stray prompt with nothing collected is ignored.
+- A padded single frame is never treated as a VIN fragment. A refused export falls back to a file with every reply left out (`-blanked.jsonl`).
+- The protocol search timeout is 30 s. Each fallback protocol gets 12 s, and they are tried in the order 6, 7, 8, 9, 2, 1, 3, 4, and 5.
+- The report gained `setup` and `searchFailedKind`, and transcript entries gained `ms`.
+- The allowlist was trimmed to the commands actually sent: `ATD`, `ATAT0`, `ATIGN`, `ATPC`, `ATST`, and `ATTPA` to `ATTPC` were removed.
 
 ## Self-Review Notes
 

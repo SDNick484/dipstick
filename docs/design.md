@@ -96,14 +96,16 @@ answers recorded in section 10.
 9. **"No real trip data in the repo" conflicts with "replayed Phase 0 transcripts in CI".** A
    transcript is real car data. Proposal: an exported transcript has only relative timestamps
    (milliseconds from the start), and never the adapter's address or any Bluetooth name. The
-   recorder works on whole responses (everything up to the prompt), and it never writes the real
-   answer to a mode 09 request: if it can parse the answer, it writes the same frame layout
-   carrying a fixed fake VIN, so a replay still parses, and if it cannot, it writes a placeholder.
-   It fails closed, because odd layouts are what Phase 0 exists to find. A stationary capture in
-   that form is acceptable as a fixture, you review each one before it is committed, and a CI check
+   recorder works on whole responses (everything up to the prompt), and the recording is held
+   only in memory. The export never carries the real answer to a mode 09 request (other than the
+   `0900` support bitmap): if it can parse the answer, it writes the same frame layout carrying a
+   fixed fake VIN, so a replay still parses, and if it cannot, it writes a placeholder. It fails
+   closed, because odd layouts are what Phase 0 exists to find. A stationary capture in that form
+   is acceptable as a fixture, you review each one before it is committed, and a CI check
    reassembles every multi-frame answer in every fixture and fails on any VIN-shaped value other
-   than the fake one. If you say no, real transcripts stay in a git-ignored directory for local
-   replay, and CI uses hand-written fixtures only.
+   than the fake one (`FixtureVinTest`, in `:core`'s tests, run by the `core` job, is that check).
+   If you say no, real transcripts stay in a git-ignored directory for local replay, and CI uses
+   hand-written fixtures only.
 10. **Which car is this?** The brief did not say how a trip is tied to a car. Decided: one
     adapter per car, so the phone maps each adapter to a nickname when it is first paired, and
     checks the VIN at connect where the car reports one (the 1996 truck probably has no mode 09).
@@ -180,10 +182,10 @@ fault injection). The session hands each exchange to a recorder, which builds th
 reference to the output stream. It accepts a command only if the whole string matches the
 allowlist:
 
-- `01` plus one to six PIDs, `02` plus a PID and frame, `06` plus a monitor ID, `09` plus an
-  info type, and bare `03`, `07`, and `0A`.
+- `01` plus one to six PIDs (a single PID may carry a reply count, as in `010C1`), `02` plus a
+  PID and frame, `06` plus a monitor ID, `09` plus an info type, and bare `03`, `07`, and `0A`.
 - An exact list of AT commands for setup and reading (reset, echo, linefeeds, spaces, headers,
-  protocol try and describe, adaptive timing, timeout, adapter identity, and `ATRV`). Each entry
+  protocol try and describe, adaptive timing, adapter identity, and `ATRV`). Each entry
   has a comment saying why it is needed.
 - Everything else is refused before a byte is written: mode 04, mode 08, every other service
   number (including the UDS services that write, reset, or unlock), AT commands that set headers

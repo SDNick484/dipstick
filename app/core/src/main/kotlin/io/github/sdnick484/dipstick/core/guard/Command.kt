@@ -35,7 +35,10 @@ enum class At(override val wire: String) : Command {
     PROTOCOL_CLOSE("ATPC"), // end the bus session before trying another protocol or leaving
 }
 
-/** Tries [protocol] without saving it, falling back to an automatic search. */
+/**
+ * Tries only [protocol], where `0` means an automatic search. The choice stays out of the adapter's
+ * memory only while memory is off (`ATM0`).
+ */
 data class AtTryProtocol(val protocol: Char) : Command {
     init {
         require(protocol in '0'..'9' || protocol in 'A'..'C') { "protocol must be 0-9 or A-C" }

@@ -19,6 +19,19 @@ class ElmSession(
 ) {
     suspend fun open() = link.open()
 
+    /**
+     * Reads and discards until nothing has arrived for [quietMs], or [maxMs] has passed, so that what
+     * an adapter was still saying is not read as the next reply. None of it reaches [onExchange].
+     */
+    suspend fun settle(quietMs: Long = 300, maxMs: Long = 2_000) {
+        withTimeoutOrNull(maxMs) {
+            var arrived = true
+            while (arrived) {
+                arrived = withTimeoutOrNull(quietMs) { link.incoming.receiveCatching().isSuccess } ?: false
+            }
+        }
+    }
+
     suspend fun exchange(command: Command, timeoutMs: Long = 5_000): Exchange {
         discardLateBytes()
         val received = StringBuilder()

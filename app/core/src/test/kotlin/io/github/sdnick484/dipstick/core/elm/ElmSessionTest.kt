@@ -10,6 +10,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -154,5 +156,54 @@ class ElmSessionTest {
         session.exchange(rpm)
 
         assertEquals(listOf("no-data", "timeout", "disconnected"), seen.map { it.reply.kind })
+    }
+
+    @Test
+    fun `settle discards what arrives before and during it`() = runTest {
+        val seen = mutableListOf<Exchange>()
+        val session = session { seen += it }
+        fake.push("OLD\r>")
+        val settling = async { session.settle(quietMs = 300, maxMs = 2_000) }
+        testScheduler.advanceTimeBy(200)
+        fake.push("LATE\r>")
+        settling.await()
+
+        assertEquals(500, testScheduler.currentTime) // 300 ms after the last byte
+        assertEquals(emptyList<Exchange>(), seen)
+
+        val pending = async { session.exchange(At.READ_VOLTAGE) }
+        runCurrent()
+        fake.push("12.4V\r\r>")
+        assertEquals("12.4V\r\r", pending.await().raw)
+    }
+
+    @Test
+    fun `settle on a quiet link takes quietMs`() = runTest {
+        session().settle()
+        assertEquals(300, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `settle gives up at maxMs when bytes keep coming`() = runTest {
+        val chatter = launch {
+            while (true) {
+                fake.push("x")
+                delay(70)
+            }
+        }
+        session().settle(quietMs = 300, maxMs = 2_000)
+        chatter.cancel()
+
+        assertEquals(2_000, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `settle on a closed link returns and the next exchange is Disconnected`() = runTest {
+        val session = session()
+        fake.closeIncoming()
+        session.settle()
+
+        assertEquals(0, testScheduler.currentTime)
+        assertEquals(Reply.Disconnected, session.exchange(rpm).reply)
     }
 }

@@ -1,6 +1,7 @@
 package io.github.sdnick484.dipstick.core.guard
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 
@@ -11,7 +12,7 @@ private val directAccess = Regex("""\.write\(|::write\b|[oO]utputStream|Bluetoot
 class OnlyWriterTest {
     private val projectDir = File(checkNotNull(System.getProperty("dipstick.projectDir")))
 
-    // The Android module may not exist; walking a missing directory yields nothing.
+    // Gradle leaves the Android module out where there is no SDK, but its sources are always here.
     private val androidSources = kotlinFiles("../android/src/main")
     private val sources = kotlinFiles("src/main") + androidSources
 
@@ -34,7 +35,7 @@ class OnlyWriterTest {
 
     @Test
     fun `in the Android module only the Bluetooth transport touches the link`() {
-        if (androidSources.isEmpty()) return
+        assertTrue(androidSources.isNotEmpty(), "no Android sources found")
         assertEquals(
             listOf("BluetoothSppTransport.kt"),
             androidSources.filter { directAccess.containsMatchIn(it.readText()) }.map { it.name },

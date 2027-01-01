@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: ProbeViewModel by viewModels {
         viewModelFactory { initializer { ProbeViewModel(AndroidBluetoothGateway(applicationContext), exports) } }
     }
-    private val permissionRequest = registerForActivityResult(RequestPermission()) { viewModel.refresh() }
+    private val permissionRequest = registerForActivityResult(RequestPermission()) { viewModel.recheck() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
     /** Bluetooth or the permission may have changed while the user was in Settings. */
     override fun onResume() {
         super.onResume()
-        if (viewModel.state.value !is ScreenState.Finished) viewModel.refresh()
+        viewModel.recheck()
     }
 
     private fun share() {
@@ -111,7 +111,7 @@ private fun ProbeScreen(
     onStart: (deviceId: Int, slot: String, scenario: Scenario) -> Unit,
     onStop: () -> Unit,
     onShare: () -> Unit,
-    onDone: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     // Kept here so that the next run in the same car starts with the same choices.
     var device by remember { mutableStateOf<PairedDevice?>(null) }
@@ -127,7 +127,11 @@ private fun ProbeScreen(
     ) {
         Text("Dipstick", style = MaterialTheme.typography.headlineMedium)
         when (state) {
-            is ScreenState.Blocked -> Text(state.reason)
+            is ScreenState.Blocked -> {
+                Text(state.reason)
+                // Turning Bluetooth on from Quick Settings does not pause the activity, so nothing else looks.
+                Button(onRefresh) { Text("Check again") }
+            }
             is ScreenState.Ready -> {
                 DeviceList(state.devices, device) { device = it }
                 SlotPicker(slot) { slot = it }
@@ -137,7 +141,7 @@ private fun ProbeScreen(
             is ScreenState.Finished -> {
                 if (state.exportReady) Button(onShare) { Text("Share") }
                 state.exportError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                OutlinedButton(onDone) { Text("New run") }
+                OutlinedButton(onRefresh) { Text("New run") }
                 Report(state.report)
             }
         }

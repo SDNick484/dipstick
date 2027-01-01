@@ -7,6 +7,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,7 +25,7 @@ private const val CONNECT_LIMIT_MS = 10_000L
 private const val WRITE_LIMIT_MS = 5_000L
 private const val READ_BUFFER_BYTES = 1024
 
-/** The part of a `BluetoothSocket` used here. Any call may throw `SecurityException`. */
+/** The part of a `BluetoothSocket` used here. Any call may throw, and not only `IOException`. */
 internal interface SppSocket {
     val input: InputStream
     val output: OutputStream
@@ -62,7 +63,9 @@ class BluetoothSppTransport internal constructor(
     override suspend fun open() = within(connectLimitMs) {
         var refusal: IOException? = null
         for (create in sockets) {
-            currentCoroutineContext().ensureActive() // No new attempt once the time is up.
+            // No new attempt once the time is up, or after close().
+            currentCoroutineContext().ensureActive()
+            if (synchronized(lock) { closed }) throw IOException("the link was closed")
             try {
                 connect(create)
                 return@within
@@ -90,8 +93,8 @@ class BluetoothSppTransport internal constructor(
     private suspend fun connect(create: () -> SppSocket) {
         val candidate = try {
             create()
-        } catch (_: SecurityException) {
-            throw permissionRevoked()
+        } catch (e: Exception) {
+            throw asIoException(e)
         }
         using(candidate) { candidate.connect() }
         val wanted = synchronized(lock) {
@@ -119,7 +122,7 @@ class BluetoothSppTransport internal constructor(
         var succeeded = false
         try {
             blocking.async { runCatching(call) }.await()
-                .onFailure { throw if (it is SecurityException) permissionRevoked() else it }
+                .onFailure { throw if (it is Exception) asIoException(it) else it }
             succeeded = true
         } finally {
             if (!succeeded) link.closeQuietly()
@@ -135,22 +138,26 @@ class BluetoothSppTransport internal constructor(
                 if (count < 0) break
                 received.trySend(buffer.copyOf(count))
             }
-        } catch (_: IOException) {
-            // A dropped link and a closed socket both end the stream.
-        } catch (_: SecurityException) {
-            // So does a revoked permission.
+        } catch (_: Exception) {
+            // A dropped link, a closed socket, and a revoked permission all end the stream. So does
+            // anything else the platform throws. Nothing here suspends, so it is never a cancellation.
         } finally {
             received.close()
         }
     }
 }
 
-private fun permissionRevoked() = IOException("Bluetooth permission was revoked")
+/** The callers of a transport expect nothing else. The platform's own message could hold an address. */
+private fun asIoException(e: Exception): Exception = when (e) {
+    is IOException, is CancellationException -> e
+    is SecurityException -> IOException("Bluetooth permission was revoked")
+    else -> IOException("the Bluetooth link failed")
+}
 
 private fun SppSocket.closeQuietly() {
     try {
         close()
-    } catch (_: IOException) {
+    } catch (_: Exception) {
         // There is nothing more to do with it.
     }
 }

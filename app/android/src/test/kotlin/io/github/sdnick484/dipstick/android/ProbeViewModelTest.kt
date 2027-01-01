@@ -231,6 +231,38 @@ class ProbeViewModelTest {
     }
 
     @Test
+    fun `coming back to the app changes nothing while running or finished`() {
+        val viewModel = viewModel()
+        viewModel.start(0, "A", Scenario.FULL)
+        scheduler.advanceTimeBy(700)
+        val running = viewModel.state.value
+        assertTrue(running is ScreenState.Running)
+        viewModel.recheck()
+        assertEquals(running, viewModel.state.value)
+
+        val finished = viewModel.finish()
+        viewModel.recheck()
+        assertEquals(finished, viewModel.state.value)
+        assertEquals("probe-A-full-1.jsonl", viewModel.exportName)
+
+        viewModel.refresh() // The user asks for a new run.
+        assertEquals(ScreenState.Ready(bluetooth.devices), viewModel.state.value)
+    }
+
+    @Test
+    fun `coming back to the app looks at Bluetooth again`() {
+        bluetooth.status = "Bluetooth is off"
+        val viewModel = viewModel()
+        bluetooth.status = null
+        viewModel.recheck()
+        assertEquals(ScreenState.Ready(bluetooth.devices), viewModel.state.value)
+
+        bluetooth.status = NO_PERMISSION
+        viewModel.recheck()
+        assertEquals(ScreenState.Blocked(NO_PERMISSION), viewModel.state.value)
+    }
+
+    @Test
     fun `a VIN leak blocks the export and says so`() {
         val leaky = entries.map { if (it.tx == "ATI") it.copy(rx = "$VIN_LIKE\r\r") else it }
         bluetooth.connect = { ReplayTransport(leaky, strict = false, replyDelayMs = 40) }

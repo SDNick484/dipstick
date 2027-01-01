@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -24,18 +25,21 @@ import org.junit.Test
 class BluetoothSppTransportTest {
     private val hanging: FakeSocket.() -> Unit = { closing.await() }
     private val failing: FakeSocket.() -> Unit = { throw IOException("refused") }
+    private val broken: FakeSocket.() -> Unit = { throw IllegalStateException("details") }
 
     /** Like a `BluetoothSocket`, closing it is what ends a blocked call. */
     private class FakeSocket(
         private val onConnect: FakeSocket.() -> Unit = {},
         private val onWrite: FakeSocket.() -> Unit = {},
+        private val onInput: FakeSocket.() -> Unit = {},
     ) : SppSocket {
         val closing = CountDownLatch(1)
         val closed get() = closing.count == 0L
         val adapter = PipedOutputStream()
         val written = ByteArrayOutputStream()
 
-        override val input: InputStream = PipedInputStream(adapter)
+        private val fromAdapter = PipedInputStream(adapter)
+        override val input: InputStream get() = fromAdapter.also { onInput() }
         override val output = object : OutputStream() {
             override fun write(byte: Int) = error("one byte at a time")
             override fun write(bytes: ByteArray) {
@@ -149,6 +153,50 @@ class BluetoothSppTransportTest {
     }
 
     @Test
+    fun `any other exception from the socket is an IOException with a fixed message`() {
+        val opening = failure { transport(FakeSocket(onConnect = broken)).open() }
+        assertEquals("the Bluetooth link failed", opening.message)
+
+        val creating = failure { BluetoothSppTransport(listOf({ error("details") })).open() }
+        assertEquals("the Bluetooth link failed", creating.message)
+
+        val transport = transport(FakeSocket(onWrite = broken))
+        test { transport.open() }
+        assertEquals("the Bluetooth link failed", failure { transport.write(byteArrayOf(1)) }.message)
+    }
+
+    @Test
+    fun `any exception while reading ends the stream and nothing else`() {
+        val uncaught = CopyOnWriteArrayList<Throwable>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            val transport = transport(FakeSocket(onInput = broken))
+            test {
+                transport.open()
+                assertTrue(transport.incoming.receiveCatching().isClosed)
+            }
+            Thread.sleep(200) // The stream closes just before an exception would get out.
+            assertEquals(emptyList<Throwable>(), uncaught)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+    }
+
+    @Test
+    fun `closing during the first attempt starts no second one`() {
+        lateinit var transport: BluetoothSppTransport
+        val secure = FakeSocket(onConnect = {
+            transport.close()
+            throw IOException("refused")
+        })
+        transport = transport(secure, FakeSocket())
+
+        failure { transport.open() }
+        assertEquals(listOf(secure), created)
+    }
+
+    @Test
     fun `close works before open and twice`() {
         val socket = FakeSocket()
         val transport = transport(socket)
@@ -157,6 +205,6 @@ class BluetoothSppTransportTest {
         test { assertTrue(transport.incoming.receiveCatching().isClosed) }
         failure { transport.open() }
         failure { transport.write(byteArrayOf(1)) }
-        assertTrue(socket.written.size() == 0)
+        assertTrue(created.isEmpty())
     }
 }

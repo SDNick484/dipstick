@@ -76,8 +76,11 @@ class ProbeViewModel(
     private var stopRequested = false
 
     /** Looks at Bluetooth again, and leaves a finished run's report. Does nothing during a run. */
-    fun refresh() {
-        if (current.value !is ScreenState.Running) current.value = look()
+    fun refresh() = current.update { if (it is ScreenState.Running) it else look() }
+
+    /** As [refresh], but keeps a finished run's report. For when the user comes back to the app. */
+    fun recheck() = current.update {
+        if (it is ScreenState.Running || it is ScreenState.Finished) it else look()
     }
 
     fun start(deviceId: Int, slot: String, scenario: Scenario) {

@@ -79,6 +79,17 @@ class ClassifyTest {
     }
 
     @Test
+    fun `a successful bus init banner is dropped`() = assertClassifies(
+        "0100",
+        "BUS INIT: ...OK\r48 6B 10 41 00 BE 3F A8 13 2A\r\r",
+        Reply.Data(listOf("48 6B 10 41 00 BE 3F A8 13 2A")),
+    )
+
+    @Test
+    fun `a bus init banner alone leaves nothing`() =
+        assertClassifies("0100", "BUS INIT: OK\r\r", Reply.Garbled(emptyList()))
+
+    @Test
     fun `each reply has a kind`() {
         val kinds = listOf(
             Reply.Data(emptyList()) to "data",

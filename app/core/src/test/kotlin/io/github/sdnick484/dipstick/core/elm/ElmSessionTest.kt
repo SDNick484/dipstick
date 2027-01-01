@@ -100,6 +100,30 @@ class ElmSessionTest {
     }
 
     @Test
+    fun `a stray prompt before the reply is ignored`() = runTest {
+        val session = session()
+        val pending = async { session.exchange(At.READ_VOLTAGE) }
+        runCurrent()
+        fake.push(">")
+        fake.push("\r12.4V\r\r>")
+
+        assertEquals(Reply.Text(listOf("12.4V")), pending.await().reply)
+    }
+
+    @Test
+    fun `a prompt with nothing before it and nothing after is a timeout`() = runTest {
+        val session = session()
+        val pending = async { session.exchange(At.READ_VOLTAGE, timeoutMs = 500) }
+        runCurrent()
+        fake.push(">")
+
+        val exchange = pending.await()
+
+        assertEquals(Reply.Timeout(""), exchange.reply)
+        assertEquals(500, exchange.elapsedMs)
+    }
+
+    @Test
     fun `a stray non-ASCII byte does not disturb its neighbours`() = runTest {
         val link = Channel<ByteArray>(Channel.UNLIMITED)
         val high = object : Transport by fake {

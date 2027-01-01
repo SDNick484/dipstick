@@ -50,18 +50,22 @@ class ElmSession(
         }
     }
 
-    /** Appends to [into] up to the prompt. False if the link closed first. */
+    /**
+     * Appends to [into] up to the prompt. False if the link closed first. An adapter
+     * never answers with nothing, so a prompt before any text is a stray one.
+     */
     private suspend fun readToPrompt(into: StringBuilder): Boolean {
         while (true) {
             val chunk = link.incoming.receiveCatching().getOrNull() ?: return false
             // One byte is one character, so a stray high byte cannot swallow its neighbours.
             val text = chunk.toString(Charsets.ISO_8859_1)
-            val prompt = text.indexOf('>')
-            if (prompt >= 0) {
-                into.append(text, 0, prompt)
-                return true
+            for (char in text) {
+                if (char != '>') {
+                    into.append(char)
+                } else if (into.any { !it.isWhitespace() && it != '\u0000' }) {
+                    return true
+                }
             }
-            into.append(text)
         }
     }
 }

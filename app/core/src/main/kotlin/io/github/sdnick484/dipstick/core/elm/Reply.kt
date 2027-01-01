@@ -59,7 +59,7 @@ fun classify(wire: String, raw: String): Reply {
         .map { it.trim() }
         .filter { it.isNotEmpty() }
     if (lines.firstOrNull() == wire) lines = lines.drop(1)
-    lines = lines.filterNot { it.startsWith("SEARCHING", ignoreCase = true) }
+    lines = lines.filterNot(::isProgress)
 
     if (lines.isEmpty()) return Reply.Garbled(emptyList())
     if (wire.startsWith("AT")) return if ("?" in lines) Reply.Unknown else Reply.Text(lines)
@@ -71,6 +71,11 @@ fun classify(wire: String, raw: String): Reply {
         Reply.Garbled(lines)
     }
 }
+
+/** Lines the adapter prints while it connects, ahead of the reply itself. */
+private fun isProgress(line: String): Boolean =
+    line.startsWith("SEARCHING", ignoreCase = true) ||
+        line.startsWith("BUS INIT", ignoreCase = true) && line.endsWith("OK", ignoreCase = true)
 
 private fun knownMessage(line: String): Reply? = when {
     line == "?" -> Reply.Unknown

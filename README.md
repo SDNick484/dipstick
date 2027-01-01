@@ -8,7 +8,7 @@ Dipstick is read only: it never clears trouble codes or writes to the car.
 
 ## Layout
 
-- `app/`: the Gradle build. `app/core` is pure Kotlin with no Android dependency.
+- `app/`: the Gradle build. `app/core` is pure Kotlin with no Android dependency, and `app/android` is the probe app. Without an Android SDK, the build skips `app/android`.
 - `scripts/`: repo tooling, including the privacy check.
 - `docs/`: the design doc and plans.
 

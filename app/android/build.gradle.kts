@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "io.github.sdnick484.dipstick"
-        minSdk = 31 // From here on, BLUETOOTH_CONNECT is the only Bluetooth permission needed.
+        minSdk = 34
         targetSdk = 37
         versionCode = 1
         versionName = "0.0.1"

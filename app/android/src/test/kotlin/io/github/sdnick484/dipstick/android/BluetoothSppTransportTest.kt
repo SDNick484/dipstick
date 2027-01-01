@@ -7,7 +7,10 @@ import java.io.OutputStream
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -16,7 +19,8 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** In real time, because what matters is that blocking calls are let go of. */
+/** Mostly in real time, because what matters is that blocking calls are let go of. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class BluetoothSppTransportTest {
     private val hanging: FakeSocket.() -> Unit = { closing.await() }
     private val failing: FakeSocket.() -> Unit = { throw IOException("refused") }
@@ -47,8 +51,14 @@ class BluetoothSppTransportTest {
         }
     }
 
-    private fun transport(vararg sockets: FakeSocket) =
-        BluetoothSppTransport(sockets.map { { it } }, connectLimitMs = 100, writeLimitMs = 100)
+    /** The sockets that were asked for, which is how many attempts there were. */
+    private val created = mutableListOf<FakeSocket>()
+
+    private fun factories(vararg sockets: FakeSocket): List<() -> SppSocket> =
+        sockets.map { { it.also(created::add) } }
+
+    private fun transport(vararg sockets: FakeSocket, connectLimitMs: Long = 1_000) =
+        BluetoothSppTransport(factories(*sockets), connectLimitMs, writeLimitMs = 100)
 
     /** Fails, rather than hangs, if a call never returns. */
     private fun test(block: suspend () -> Unit) = runBlocking { withTimeout(10_000) { block() } }
@@ -74,19 +84,47 @@ class BluetoothSppTransportTest {
     }
 
     @Test
-    fun `a secure socket that fails is closed and the insecure one is used`() = test {
+    fun `a secure socket that fails at once is closed and the insecure one is used`() = test {
         val secure = FakeSocket(onConnect = failing)
         val insecure = FakeSocket()
         transport(secure, insecure).open()
+        assertEquals(listOf(secure, insecure), created)
         assertTrue(secure.closed)
         assertFalse(insecure.closed)
     }
 
+    /** In virtual time, with the limits the app uses. */
     @Test
-    fun `a connect that never returns is closed and given up`() {
-        val sockets = List(2) { FakeSocket(onConnect = hanging) }
-        failure { transport(*sockets.toTypedArray()).open() }
-        assertTrue(sockets.all { it.closed })
+    fun `a connect that never returns is closed after 10 s with no second attempt`() = runTest {
+        val secure = FakeSocket(onConnect = hanging)
+        val transport = BluetoothSppTransport(factories(secure, FakeSocket()))
+
+        val failure = runCatching { transport.open() }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertEquals("the adapter did not answer in time", failure?.message)
+        assertEquals(10_000L, currentTime)
+        assertEquals(listOf(secure), created)
+        assertTrue(secure.closed)
+    }
+
+    /** The budget is a tenth of the real one: a failure at 9 s leaves 1 s. */
+    @Test
+    fun `the insecure attempt gets only the time the secure one left`() {
+        val secure = FakeSocket(onConnect = {
+            Thread.sleep(900)
+            throw IOException("refused")
+        })
+        val insecure = FakeSocket(onConnect = hanging)
+        val transport = transport(secure, insecure, connectLimitMs = 1_000)
+
+        val startedAt = System.nanoTime()
+        assertEquals("the adapter did not answer in time", failure { transport.open() }.message)
+        val tookMs = (System.nanoTime() - startedAt) / 1_000_000
+
+        assertEquals(listOf(secure, insecure), created)
+        assertTrue(insecure.closed)
+        // A budget of its own would have made it 1900.
+        assertTrue("took $tookMs ms", tookMs in 950..1_700)
     }
 
     @Test

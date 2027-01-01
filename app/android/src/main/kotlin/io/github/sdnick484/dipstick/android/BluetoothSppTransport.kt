@@ -13,12 +13,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val SERIAL_PORT = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
-private const val CONNECT_LIMIT_MS = 12_000L
+private const val CONNECT_LIMIT_MS = 10_000L
 private const val WRITE_LIMIT_MS = 5_000L
 private const val READ_BUFFER_BYTES = 1024
 
@@ -38,12 +40,13 @@ internal interface SppSocket {
  * closing the socket is the only way to end one, so that is what happens when a limit here passes.
  */
 class BluetoothSppTransport internal constructor(
-    /** What to try, in order. */
+    /** What to try, in order. Each is used only if the one before it was refused. */
     private val sockets: List<() -> SppSocket>,
+    /** For all the attempts together. */
     private val connectLimitMs: Long = CONNECT_LIMIT_MS,
     private val writeLimitMs: Long = WRITE_LIMIT_MS,
 ) : Transport {
-    /** Some adapters only accept an insecure connection, so that is the second try. */
+    /** Some adapters refuse a secure socket, so an insecure one is the second try. */
     constructor(device: BluetoothDevice) : this(listOf({ rfcomm(device, true) }, { rfcomm(device, false) }))
 
     /** Not tied to a caller, so that a call that will not return holds up no one. */
@@ -56,22 +59,23 @@ class BluetoothSppTransport internal constructor(
 
     override val incoming: ReceiveChannel<ByteArray> get() = received
 
-    override suspend fun open() {
-        var failure: IOException? = null
+    override suspend fun open() = within(connectLimitMs) {
+        var refusal: IOException? = null
         for (create in sockets) {
+            currentCoroutineContext().ensureActive() // No new attempt once the time is up.
             try {
                 connect(create)
-                return
+                return@within
             } catch (e: IOException) {
-                failure = e
+                refusal = e
             }
         }
-        throw failure ?: IOException("nothing to connect to")
+        throw refusal ?: IOException("nothing to connect to")
     }
 
     override suspend fun write(bytes: ByteArray) {
         val link = synchronized(lock) { socket } ?: throw IOException("the link is not open")
-        bounded(link, writeLimitMs) { link.output.write(bytes) }
+        within(writeLimitMs) { using(link) { link.output.write(bytes) } }
     }
 
     override fun close() {
@@ -89,7 +93,7 @@ class BluetoothSppTransport internal constructor(
         } catch (_: SecurityException) {
             throw permissionRevoked()
         }
-        bounded(candidate, connectLimitMs) { candidate.connect() }
+        using(candidate) { candidate.connect() }
         val wanted = synchronized(lock) {
             if (!closed) socket = candidate
             !closed
@@ -102,13 +106,20 @@ class BluetoothSppTransport internal constructor(
         blocking.launch { read(candidate) }
     }
 
-    /** Runs [call] on [link], and closes the link unless the call succeeds within [limitMs]. */
-    private suspend fun bounded(link: SppSocket, limitMs: Long, call: () -> Unit) {
+    /** Closes the whole transport if [block] has not finished within [limitMs]. */
+    private suspend fun within(limitMs: Long, block: suspend () -> Unit) {
+        withTimeoutOrNull(limitMs) { block() } ?: run {
+            close()
+            throw IOException("the adapter did not answer in time")
+        }
+    }
+
+    /** Runs the blocking [call] on [link], and closes the link if it fails or the caller stops waiting. */
+    private suspend fun using(link: SppSocket, call: () -> Unit) {
         var succeeded = false
         try {
-            val running = blocking.async { runCatching(call) }
-            val result = withTimeoutOrNull(limitMs) { running.await() } ?: throw IOException("the adapter did not answer")
-            result.onFailure { throw if (it is SecurityException) permissionRevoked() else it }
+            blocking.async { runCatching(call) }.await()
+                .onFailure { throw if (it is SecurityException) permissionRevoked() else it }
             succeeded = true
         } finally {
             if (!succeeded) link.closeQuietly()

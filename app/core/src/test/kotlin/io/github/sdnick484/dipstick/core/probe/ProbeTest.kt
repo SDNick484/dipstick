@@ -376,6 +376,7 @@ class ProbeTest {
         assertEquals(setupWires, run.sent.take(7))
         assertEquals(setOf("ATRV"), run.sent.drop(7).toSet())
         assertTrue(run.report.complete)
+        assertNull(run.report.stoppedBecause)
         assertEquals(VoltageStats(2250, 14.1, 14.1, 25.0), run.report.voltage) // 90 s at 40 ms each
         assertEquals(2250, run.report.timeline.size)
         // The timeline uses the transcript's clock.
@@ -385,11 +386,56 @@ class ProbeTest {
     }
 
     @Test
-    fun `start capture ends on a stop request`() = runTest {
-        val run = probe(twoEcu, Scenario.START_CAPTURE) { it.size >= 10 }
+    fun `a stop is the normal end of a capture`() = runTest {
+        val start = probe(twoEcu, Scenario.START_CAPTURE) { it.size >= 10 }
+        assertTrue(start.report.complete)
+        assertEquals("stopped by user", start.report.stoppedBecause)
+        assertEquals(3, start.report.voltage?.reads)
+        assertEquals(3, start.report.timeline.size)
+
+        val shutdown = probe(twoEcu, Scenario.SHUTDOWN_CAPTURE) { it.size >= 20 }
+        assertTrue(shutdown.report.complete)
+        assertEquals("stopped by user", shutdown.report.stoppedBecause)
+        assertEquals(20 - 11, shutdown.report.timeline.size) // after setup and the protocol
+    }
+
+    @Test
+    fun `a stop leaves a standby check incomplete`() = runTest {
+        val run = probe(twoEcu, Scenario.STANDBY_CHECK) { it.size >= 7 }
+        assertFalse(run.report.complete)
         assertEquals("stopped by user", run.report.stoppedBecause)
-        assertEquals(3, run.report.voltage?.reads)
-        assertEquals(3, run.report.timeline.size)
+    }
+
+    @Test
+    fun `a lost link leaves a capture incomplete`() = runTest {
+        for (scenario in listOf(Scenario.START_CAPTURE, Scenario.SHUTDOWN_CAPTURE)) {
+            val run = probe(twoEcu, scenario, faults = listOf(Fault.Disconnect(15)))
+            assertFalse(run.report.complete, "$scenario")
+            assertEquals("link lost", run.report.stoppedBecause, "$scenario")
+            assertEquals("disconnected", run.report.timeline.last().kind, "$scenario")
+        }
+    }
+
+    @Test
+    fun `shutdown capture ends at its limit if the engine never stops`() = runTest {
+        val run = probe(twoEcu, Scenario.SHUTDOWN_CAPTURE, limits = ProbeLimits(maxCaptureMs = 10_000))
+
+        assertFalse(run.report.complete)
+        assertEquals("capture limit reached", run.report.stoppedBecause)
+        val timeline = run.report.timeline
+        assertTrue(timeline.filter { it.wire == "010C" }.all { it.kind == "data" })
+        val lasted = timeline.last().t - timeline.first().t
+        assertTrue(abs(lasted - 10_000) <= 40, "lasted $lasted ms")
+        assertTrue(run.closed)
+    }
+
+    @Test
+    fun `shutdown capture ends at its limit while it waits out the silence`() = runTest {
+        val entries = twoEcu.filterNot { it.tx == "010C" } + reply("010C", "NO DATA")
+        val run = probe(entries, Scenario.SHUTDOWN_CAPTURE, limits = ProbeLimits(maxCaptureMs = 10_000))
+
+        assertFalse(run.report.complete)
+        assertEquals("capture limit reached", run.report.stoppedBecause)
     }
 
     @Test
@@ -407,6 +453,7 @@ class ProbeTest {
         val lasted = timeline.last().t - firstSilence.t
         assertTrue(abs(lasted - limits.shutdownCaptureMs) <= 40, "lasted $lasted ms")
         assertTrue(run.report.complete)
+        assertNull(run.report.stoppedBecause)
         assertTrue(run.sent.none { it.startsWith("09") })
         run.export()
     }
@@ -472,8 +519,7 @@ class ProbeTest {
     fun `every command any scenario sends is on the allowlist`() = runTest {
         for (entries in listOf(twoEcu, ignitionOff, cloneQuirks, setupReplies)) {
             for (scenario in Scenario.entries) {
-                // With an engine that never stops answering, only the user ends a shutdown capture.
-                val run = probe(entries, scenario) { scenario == Scenario.SHUTDOWN_CAPTURE && it.size >= 50 }
+                val run = probe(entries, scenario, limits = ProbeLimits(maxCaptureMs = 2_000))
                 assertEquals(emptyList<String>(), run.sent.filterNot(Allowlist::permits), "$scenario")
                 if (scenario != Scenario.FULL) assertTrue(run.sent.none { it.startsWith("09") }, "$scenario")
             }

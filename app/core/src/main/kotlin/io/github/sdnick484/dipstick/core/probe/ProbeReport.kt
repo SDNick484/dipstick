@@ -49,8 +49,9 @@ data class TimelinePoint(val t: Long, val wire: String, val kind: String, val va
 
 /**
  * What one run found out. It never holds the VIN, or any reply text beyond the short descriptions
- * in [adapter] and [protocol]. [modes] maps a command to its reply kind, and [dtcs] has a key only
- * for the trouble code requests that were answered.
+ * in [adapter] and [protocol]. A capture that the user stopped is [complete], with [stoppedBecause]
+ * set. [modes] maps a command to its reply kind, and [dtcs] has a key only for the trouble code
+ * requests that were answered.
  */
 @Serializable
 data class ProbeReport(
@@ -75,7 +76,9 @@ internal class ReportBuilder {
     var startedAtMs = 0L
     var headerKind: HeaderKind? = null
 
-    /** Null while nothing has cut the run short. */
+    var complete = true
+
+    /** Null while nothing has ended the run early. */
     var stoppedBecause: String? = null
     var identity: String? = null
     var description: String? = null
@@ -95,7 +98,7 @@ internal class ReportBuilder {
 
     fun build(scenario: Scenario) = ProbeReport(
         scenario = scenario.name.lowercase(),
-        complete = stoppedBecause == null,
+        complete = complete,
         stoppedBecause = stoppedBecause,
         adapter = identity?.let { AdapterInfo(it, description) },
         voltage = voltage,

@@ -38,12 +38,14 @@ data class ProbeLimits(
     val cycleMs: Long = 20_000,
     val startCaptureMs: Long = 90_000,
     val shutdownCaptureMs: Long = 180_000,
+    val maxCaptureMs: Long = 900_000,
 )
 
 private const val NO_ADAPTER = "no adapter answered"
 private const val NO_ECU = "no ECU answered (ignition off?)"
 private const val LINK_LOST = "link lost"
 private const val STOPPED = "stopped by user"
+private const val CAPTURE_LIMIT = "capture limit reached"
 
 /** The most adapter text that goes in the report. */
 private const val MAX_TEXT = 40
@@ -61,6 +63,9 @@ private const val MAX_MULTI_PIDS = 6
 private val engineSpeed = Mode01(listOf(0x0C))
 private val protocolNumber = Regex("A?([0-9A-C])")
 private val voltage = Regex("(\\d{1,2}(?:\\.\\d+)?) ?V?", RegexOption.IGNORE_CASE)
+
+/** The user stops these when they have seen enough, so a stop does not make them incomplete. */
+private val captures = setOf(Scenario.START_CAPTURE, Scenario.SHUTDOWN_CAPTURE)
 
 /** Ends a run early. What was gathered is already in the report. */
 private class RunEnded(val reason: String) : Exception()
@@ -86,6 +91,7 @@ class Probe(
             Run(limits).perform(scenario)
         } catch (end: RunEnded) {
             report.stoppedBecause = end.reason
+            report.complete = end.reason == STOPPED && scenario in captures
         } finally {
             session.close()
         }
@@ -150,17 +156,20 @@ class Probe(
             readVoltage(::addToTimeline) { clock() < endsAt }
         }
 
+        /** Watches until the engine has been silent for long enough, and never past the capture limit. */
         private suspend fun captureShutdown() {
             findProtocol()
             progress("Waiting for the engine to stop")
+            val limitAt = clock() + limits.maxCaptureMs
+            var silenceEndsAt = Long.MAX_VALUE
             val commands = generateSequence { listOf(engineSpeed, At.READ_VOLTAGE) }.flatten()
-            var endsAt = Long.MAX_VALUE
-            for (command in commands.takeWhile { clock() < endsAt }) {
+            for (command in commands.takeWhile { clock() < minOf(silenceEndsAt, limitAt) }) {
                 val exchange = ask(command, record = ::addToTimeline)
-                if (endsAt == Long.MAX_VALUE && command == engineSpeed && exchange.reply !is Reply.Data) {
-                    endsAt = exchange.endedAtMs + limits.shutdownCaptureMs
+                if (silenceEndsAt == Long.MAX_VALUE && command == engineSpeed && exchange.reply !is Reply.Data) {
+                    silenceEndsAt = exchange.endedAtMs + limits.shutdownCaptureMs
                 }
             }
+            if (clock() < silenceEndsAt) throw RunEnded(CAPTURE_LIMIT)
         }
 
         /** Reads for as long as [another] allows, given how many requests have been sent. */

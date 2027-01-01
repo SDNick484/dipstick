@@ -19,4 +19,10 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+
+    // OnlyWriterTest reads the main sources of both modules, so a change there must rerun the tests.
+    systemProperty("dipstick.projectDir", projectDir.absolutePath)
+    inputs.files(fileTree("src/main"), fileTree("../android/src/main"))
+        .withPropertyName("scannedSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

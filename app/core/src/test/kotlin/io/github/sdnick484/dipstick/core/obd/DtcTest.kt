@@ -19,6 +19,11 @@ class DtcTest {
     }
 
     @Test
+    fun `bytes past the count are ignored on CAN`() {
+        assertEquals(listOf("P0143"), decode(CAN_11, 0x43, 0x01, 0x01, 0x43, 0x00, 0x00))
+    }
+
+    @Test
     fun `no codes`() {
         assertEquals(emptyList<String>(), decode(CAN_11, 0x43, 0x00))
         assertEquals(emptyList<String>(), decode(LEGACY, 0x43, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))

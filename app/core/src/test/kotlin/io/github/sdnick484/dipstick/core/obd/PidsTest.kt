@@ -17,7 +17,9 @@ class PidsTest {
     fun `each formula`() {
         assertDecodes(0x04, listOf(0x80), 50.196)
         assertDecodes(0x05, listOf(0x7B), 83.0)
+        assertDecodes(0x05, listOf(0x00), -40.0)
         assertDecodes(0x06, listOf(0x80), 0.0)
+        assertDecodes(0x06, listOf(0x00), -100.0)
         assertDecodes(0x06, listOf(0x8A), 7.8125)
         assertDecodes(0x07, listOf(0x8A), 7.8125)
         assertDecodes(0x08, listOf(0x8A), 7.8125)

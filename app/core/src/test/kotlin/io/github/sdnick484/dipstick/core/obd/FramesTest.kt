@@ -171,7 +171,21 @@ class FramesTest {
     fun `an unknown PCI type is malformed`() = assertMalformed(CAN_11, "7E8 40 00 00")
 
     @Test
-    fun `a first frame with a total below 8 is malformed`() = assertMalformed(CAN_11, "7E8 10 07 43 03 01 43 01 96")
+    fun `a first frame with a total below 8 is malformed`() {
+        // Its own six bytes are the whole message, so nothing else is wrong with the first of these.
+        assertMalformed(CAN_11, "7E8 10 06 43 03 01 43 01 96")
+        assertMalformed(CAN_11, "7E8 10 07 43 03 01 43 01 96")
+    }
+
+    @Test
+    fun `a message longer than 255 bytes is reassembled`() {
+        val data = List(0x1FF) { it % 256 }
+        val rest = data.drop(6).chunked(7).mapIndexed { i, chunk -> "7E8 2%X ".format((i + 1) % 16) + hex(chunk) }
+        assertEquals(
+            messages(EcuMessage("7E8", data)),
+            parseData(listOf("7E8 11 FF " + hex(data.take(6))) + rest, CAN_11),
+        )
+    }
 
     @Test
     fun `a cut first frame is malformed`() {

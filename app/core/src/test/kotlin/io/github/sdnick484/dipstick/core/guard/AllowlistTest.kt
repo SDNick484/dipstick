@@ -24,7 +24,8 @@ class AllowlistTest {
             "", "01", "010", "010C0", "010C0D1", "010C0D04050610FF", "010c", "01 0C", "020201", "0300",
             "04", "0400", "0700", "08", "0800", "0A00", "1003", "1101", "14FFFFFF", "2701",
             "2E0102", "2F0102", "3101", "3E00", "ATSP0", "ATSH7E0", "ATPP0CSV01", "ATMA", "ATCRA7E8",
-            "AT Z", "atz", "ATD", "ATAT0", "ATIGN", "ATPC", "ATST00", "ATST19", "ATTPA", "ATTPC", "010C\r04", "010C\n04", "ATZ\r", "010C;04", "０１００",
+            "AT Z", "atz", "ATD", "ATAT0", "ATIGN", "ATPC", "ATST00", "ATST19", "ATTPA", "ATTPC",
+            "010C\r04", "010C\n04", "ATZ\r", "010C;04", "０１００",
         ],
     )
     fun `refuses everything else`(wire: String) = assertFalse(Allowlist.permits(wire))

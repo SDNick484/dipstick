@@ -23,6 +23,7 @@ class FixtureVinTest {
         for (file in fixtures) {
             val entries = TranscriptCodec.decode(file.readText()).entries
             assertTrue(setOf(FAKE_VIN).containsAll(Redactor.findVins(entries)), "a VIN in ${file.name}")
+            assertEquals(emptyList<Int>(), Redactor.findVinFragments(entries), "a VIN fragment in ${file.name}")
             entries.filter { it.tx.startsWith("09") && it.tx != "0900" && it.tx != "0902" }
                 .forEach { assertEquals(REDACTED, it.rx, "${file.name}: ${it.tx}") }
         }

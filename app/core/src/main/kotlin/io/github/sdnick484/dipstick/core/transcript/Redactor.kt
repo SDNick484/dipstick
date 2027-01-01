@@ -27,6 +27,12 @@ private val hexOnly = Regex("[0-9A-F]+")
 private val hexLine = Regex("[0-9A-Fa-f ]+")
 private val rawLine = Regex("[^\r\n]+")
 
+/** A CAN continuation frame carries seven bytes of the message, and 0x55 is a common padding byte. */
+private const val FRAGMENT_BYTES = 7
+private const val PADDING = 0x55
+private const val MAX_PADDING = 3
+private val vinChar = Regex(VIN_CHAR)
+
 /** The progress lines that carry nothing else. */
 private val progressLine = Regex("SEARCHING\\.*|BUS INIT[:. ]*OK", RegexOption.IGNORE_CASE)
 
@@ -35,18 +41,26 @@ object Redactor {
      * Removes the VIN from the replies to mode 09. A `0900` bitmap is kept and a `0902` VIN becomes
      * [FAKE_VIN], but only when every byte of the reply is understood under [kind]. Anything else from
      * mode 09 becomes [REDACTED].
+     *
+     * A mode 09 exchange that did not reach its prompt may still be sending, so every reply after it
+     * becomes [REDACTED] too, up to and including the first one that ends at a prompt.
      */
-    fun redact(entries: List<TranscriptEntry>, kind: HeaderKind?): List<TranscriptEntry> =
-        entries.map { entry ->
-            if (!entry.tx.startsWith("09")) return@map entry
+    fun redact(entries: List<TranscriptEntry>, kind: HeaderKind?): List<TranscriptEntry> {
+        var tainted = false
+        return entries.map { entry ->
+            val mode09 = entry.tx.startsWith("09")
             val safe = when {
+                tainted -> null
+                !mode09 -> entry.rx
                 kind == null -> null
                 entry.tx == "0900" -> entry.rx.takeIf { isSupportBitmap(entry, kind) }
                 entry.tx == "0902" -> replaceVins(entry, kind)
                 else -> null
             }
+            if (entry.end == "prompt") tainted = false else if (mode09) tainted = true
             entry.copy(rx = safe ?: REDACTED)
         }
+    }
 
     /** Every VIN-like string in the replies, whatever was asked and whatever the protocol. */
     fun findVins(entries: List<TranscriptEntry>): Set<String> {
@@ -75,10 +89,21 @@ object Redactor {
         return found
     }
 
+    /**
+     * The indexes of the entries with a line that could be part of a VIN: a frame ending in seven
+     * VIN characters, even one with no first frame to reassemble it from. Only the reply that holds
+     * the whole of [FAKE_VIN] is exempt.
+     */
+    fun findVinFragments(entries: List<TranscriptEntry>): List<Int> = entries.indices.filter { index ->
+        val entry = entries[index]
+        entry.rx != REDACTED && entry.rx.split('\r', '\n').any(::isFragment) && !holdsOnlyFakeVin(entry)
+    }
+
     /** Redacts and encodes, and throws [VinLeakException] rather than let a VIN out. */
     fun export(transcript: Transcript, kind: HeaderKind?): String {
         val entries = redact(transcript.entries, kind)
         if (findVins(entries).any { it != FAKE_VIN }) throw VinLeakException()
+        if (findVinFragments(entries).isNotEmpty()) throw VinLeakException()
         if (transcript.report?.let(::holdsVin) == true) throw VinLeakException()
         return TranscriptCodec.encode(transcript.copy(entries = entries))
     }
@@ -90,6 +115,19 @@ object Redactor {
         is JsonPrimitive -> vinToken.findAll(element.content).any { it.value != FAKE_VIN }
     }
 }
+
+private fun isFragment(line: String): Boolean {
+    val text = line.filterNot { it == '\u0000' || it == '>' }
+    if (!hexLine.matches(text)) return false
+    val digits = text.filterNot { it == ' ' }
+    if (digits.length < 2 * FRAGMENT_BYTES) return false
+    val last = digits.takeLast(2 * FRAGMENT_BYTES).chunked(2).map { it.toInt(16) }
+    return last.all { vinChar.matches(it.toChar().toString()) } && last.count { it == PADDING } <= MAX_PADDING
+}
+
+/** A `0902` reply that rebuilding would not change: every byte is understood and the VIN is the fake. */
+private fun holdsOnlyFakeVin(entry: TranscriptEntry): Boolean =
+    entry.tx == "0902" && HeaderKind.entries.any { replaceVins(entry, it) == entry.rx }
 
 /** A byte of a reply, and where its two hex digits sit in the raw text. */
 private class RawByte(val high: Int, val low: Int, rx: CharSequence) {

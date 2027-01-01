@@ -151,6 +151,86 @@ class RedactorTest {
         assertEquals(entries, Redactor.redact(entries, null))
     }
 
+    private val firstFrame = "7E8 10 14 49 02 01 52 45 41 \r"
+    private val orphan = "7E8 21 4C 56 31 4E 31 32 33"
+    private val lateFrames = "$orphan \r7E8 22 34 35 36 37 38 39 30 \r\r"
+    private val rpmReply = "7E8 04 41 0C 1A F8 \r\r"
+
+    @Test
+    fun `an unfinished mode 09 exchange taints the next reply`() {
+        val out = Redactor.redact(
+            listOf(
+                TranscriptEntry(0, "0902", firstFrame, "timeout"),
+                TranscriptEntry(1, "03", lateFrames, "prompt"),
+                TranscriptEntry(2, "010C", rpmReply, "prompt"),
+            ),
+            CAN_11,
+        )
+        assertEquals(listOf(REDACTED, REDACTED, rpmReply), out.map { it.rx })
+    }
+
+    @Test
+    fun `the taint lasts until a prompt`() {
+        val out = Redactor.redact(
+            listOf(
+                TranscriptEntry(0, "0902", firstFrame, "timeout"),
+                TranscriptEntry(1, "03", lateFrames, "timeout"),
+                TranscriptEntry(2, "07", "7E8 02 47 00 \r\r", "prompt"),
+                TranscriptEntry(3, "010C", rpmReply, "prompt"),
+            ),
+            CAN_11,
+        )
+        assertEquals(listOf(REDACTED, REDACTED, REDACTED, rpmReply), out.map { it.rx })
+    }
+
+    @Test
+    fun `a mode 09 exchange that reached its prompt taints nothing`() {
+        val out = Redactor.redact(listOf(entry("0902", vinReply), entry("010C", rpmReply)), CAN_11)
+        assertEquals(listOf(fakeReply, rpmReply), out.map { it.rx })
+    }
+
+    private fun fragments(vararg entries: TranscriptEntry) = Redactor.findVinFragments(entries.toList())
+
+    @Test
+    fun `an orphan continuation line is a fragment`() {
+        assertEquals(listOf(1), fragments(entry("010C", rpmReply), entry("03", "$orphan \r\r")))
+        assertEquals(listOf(0), fragments(entry("03", orphan.replace(" ", "") + "\r\r")))
+        assertEquals(listOf(0), fragments(entry("03", "18 DA F1 10 21 4C 56 31 4E 31 32 33\r")))
+        assertEquals(listOf(0), fragments(entry("03", "\u0000$orphan>\r")))
+    }
+
+    @Test
+    fun `a fragment is seen whatever the reply is classified as`() {
+        assertEquals(listOf(0), fragments(entry("010C", "$orphan \rBUFFER FULL\r\r")))
+    }
+
+    @Test
+    fun `ordinary replies are not fragments`() {
+        val clear = arrayOf(
+            entry("010C", rpmReply),
+            entry("010D", "7E8 03 41 0D 3C 55 55 55 55 \r\r"),
+            entry("03", "7E8 21 34 35 55 55 55 55 55 \r\r"), // five 0x55 is padding
+            entry("03", "31 4E 31 32 33 34\r"), // 12 digits
+            entry("ATI", "SEARCHING 4C 56 31 4E 31 32 33\r"), // not a hex line
+            entry("03", REDACTED),
+        )
+        assertEquals(emptyList<Int>(), fragments(*clear))
+    }
+
+    @Test
+    fun `the rebuilt fake VIN is not a fragment but other 0902 frames are`() {
+        assertEquals(emptyList<Int>(), fragments(entry("0902", fakeReply)))
+        assertEquals(listOf(0), fragments(entry("010C", fakeReply)))
+        assertEquals(listOf(0), fragments(entry("0902", vinReply)))
+        assertEquals(listOf(0), fragments(entry("0902", "$orphan \r$fakeReply")))
+    }
+
+    @Test
+    fun `export refuses a VIN fragment`() {
+        val leaking = transcript(entry("010C", "$orphan \r\r"))
+        assertThrows<VinLeakException> { Redactor.export(leaking, CAN_11) }
+    }
+
     @Test
     fun `findVins sees a VIN split over frames`() {
         assertEquals(setOf(REAL_VIN), Redactor.findVins(listOf(entry("0902", vinReply))))

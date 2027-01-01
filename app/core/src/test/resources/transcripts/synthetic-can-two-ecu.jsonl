@@ -1,0 +1,49 @@
+{"v":1,"kind":"dipstick-probe","slot":"A","scenario":"full","app":"synthetic"}
+{"t":0,"tx":"ATZ","rx":"\r\rELM327 v1.5\r\r","end":"prompt","ms":880}
+{"t":900,"tx":"ATE0","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":950,"tx":"ATL0","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":1000,"tx":"ATH1","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":1050,"tx":"ATM0","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":1100,"tx":"ATI","rx":"ELM327 v1.5\r\r","end":"prompt","ms":30}
+{"t":1150,"tx":"AT@1","rx":"OBDII to RS232 Interpreter\r\r","end":"prompt","ms":30}
+{"t":1200,"tx":"ATRV","rx":"14.1V\r\r","end":"prompt","ms":30}
+{"t":1250,"tx":"ATTP0","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":1300,"tx":"0100","rx":"SEARCHING...\r7E8 06 41 00 BE 3F A8 13 \r7E9 06 41 00 98 18 80 01 \r\r","end":"prompt","ms":2180}
+{"t":3500,"tx":"ATDPN","rx":"A6\r\r","end":"prompt","ms":30}
+{"t":3550,"tx":"ATDP","rx":"AUTO, ISO 15765-4 (CAN 11/500)\r\r","end":"prompt","ms":30}
+{"t":3600,"tx":"0100","rx":"7E8 06 41 00 BE 3F A8 13 \r7E9 06 41 00 98 18 80 01 \r\r","end":"prompt","ms":60}
+{"t":3680,"tx":"0120","rx":"7E8 06 41 20 80 00 A0 01 \r7E9 06 41 20 00 00 00 00 \r\r","end":"prompt","ms":60}
+{"t":3760,"tx":"0140","rx":"7E8 06 41 40 44 00 00 00 \r\r","end":"prompt","ms":60}
+{"t":3840,"tx":"0900","rx":"7E8 06 49 00 55 40 00 00 \r\r","end":"prompt","ms":60}
+{"t":3920,"tx":"03","rx":"7E8 04 43 01 01 43 \r7E9 02 43 00 \r\r","end":"prompt","ms":60}
+{"t":4000,"tx":"07","rx":"7E8 02 47 00 \r7E9 02 47 00 \r\r","end":"prompt","ms":60}
+{"t":4080,"tx":"0A","rx":"7E8 02 4A 00 \r7E9 02 4A 00 \r\r","end":"prompt","ms":60}
+{"t":4160,"tx":"0600","rx":"7E8 06 46 00 C0 00 00 01 \r\r","end":"prompt","ms":60}
+{"t":4240,"tx":"020200","rx":"7E8 05 42 02 00 01 43 \r\r","end":"prompt","ms":60}
+{"t":4320,"tx":"010C","rx":"7E8 04 41 0C 1A F8 \r7E9 04 41 0C 1A F4 \r\r","end":"prompt","ms":60}
+{"t":4400,"tx":"010D","rx":"7E8 03 41 0D 00 \r7E9 03 41 0D 00 \r\r","end":"prompt","ms":60}
+{"t":4480,"tx":"0104","rx":"7E8 03 41 04 40 55 55 55 55 \r7E9 03 41 04 40 55 55 55 55 \r\r","end":"prompt","ms":60}
+{"t":4560,"tx":"0105","rx":"7E8 03 41 05 7B \r7E9 03 41 05 7B \r\r","end":"prompt","ms":60}
+{"t":4640,"tx":"0106","rx":"7E8 03 41 06 80 \r\r","end":"prompt","ms":60}
+{"t":4720,"tx":"0107","rx":"7E8 03 41 07 7E \r\r","end":"prompt","ms":60}
+{"t":4800,"tx":"010B","rx":"7E8 03 41 0B 23 \r\r","end":"prompt","ms":60}
+{"t":4880,"tx":"010F","rx":"7E8 03 41 0F 37 \r\r","end":"prompt","ms":60}
+{"t":4960,"tx":"0110","rx":"7E8 04 41 10 01 90 \r\r","end":"prompt","ms":60}
+{"t":5040,"tx":"0111","rx":"7E8 03 41 11 01 \r7E9 03 41 11 01 \r\r","end":"prompt","ms":60}
+{"t":5120,"tx":"0103","rx":"7E8 04 41 03 02 00 55 55 55 \r\r","end":"prompt","ms":60}
+{"t":5200,"tx":"011F","rx":"7E8 04 41 1F 01 2C \r\r","end":"prompt","ms":60}
+{"t":5280,"tx":"0133","rx":"7E8 03 41 33 65 \r\r","end":"prompt","ms":60}
+{"t":5360,"tx":"0142","rx":"7E8 04 41 42 36 42 55 55 55 \r\r","end":"prompt","ms":60}
+{"t":5440,"tx":"0146","rx":"7E8 03 41 46 3A 55 55 55 55 \r\r","end":"prompt","ms":60}
+{"t":5520,"tx":"0101","rx":"7E8 06 41 01 81 07 65 04 \r7E9 06 41 01 00 04 00 00 \r\r","end":"prompt","ms":60}
+{"t":5600,"tx":"0121","rx":"7E8 04 41 21 00 00 \r\r","end":"prompt","ms":60}
+{"t":5680,"tx":"0131","rx":"7E8 04 41 31 34 35 55 55 55 \r\r","end":"prompt","ms":60}
+{"t":5760,"tx":"010C1","rx":"7E8 04 41 0C 1A F8 \r\r","end":"prompt","ms":20}
+{"t":5800,"tx":"ATAT2","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":5850,"tx":"ATAT1","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":5900,"tx":"ATS0","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":5950,"tx":"ATS1","rx":"OK\r\r","end":"prompt","ms":30}
+{"t":6000,"tx":"010C0D","rx":"7E8 06 41 0C 1A F8 0D 00 \r7E9 06 41 0C 1A F4 0D 00 \r\r","end":"prompt","ms":60}
+{"t":6080,"tx":"010C0D04050607","rx":"7E8 10 0E 41 0C 1A F8 0D 00 \r7E9 10 0A 41 0C 1A F4 0D 00 \r7E8 21 04 40 05 7B 06 80 07 \r7E9 21 04 40 05 7B 00 00 00 \r7E8 22 7E 00 00 00 00 00 00 \r\r","end":"prompt","ms":100}
+{"t":6200,"tx":"0902","rx":"7E8 10 14 49 02 01 54 45 53 \r7E8 21 54 56 31 4E 30 30 30 \r7E8 22 30 30 30 30 30 30 30 \r\r","end":"prompt","ms":380}
+{"t":6600,"tx":"ATZ","rx":"[redacted]","end":"prompt","ms":880}

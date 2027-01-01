@@ -1,0 +1,17 @@
+# Gradle and Android build output
+.gradle/
+.kotlin/
+build/
+*.apk
+*.aab
+
+# Machine-local settings and signing keys
+local.properties
+*.jks
+.idea/
+
+# Unreviewed transcripts
+fixtures-local/
+
+# Python
+__pycache__/

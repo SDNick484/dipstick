@@ -1,0 +1,36 @@
+{"v":1,"kind":"dipstick-probe","slot":"A","scenario":"full","app":"synthetic"}
+{"t":0,"tx":"ATZ","rx":"ATZ\r\r\rELM327 v2.1\r\r\u0000\u0000\u0000","end":"prompt","ms":880}
+{"t":900,"tx":"ATE0","rx":"ATE0\rOK\r\r","end":"prompt","ms":30}
+{"t":950,"tx":"ATL0","rx":"ATL0\rOK\r\r","end":"prompt","ms":30}
+{"t":1000,"tx":"ATH1","rx":"ATH1\rOK\r\r","end":"prompt","ms":30}
+{"t":1050,"tx":"ATM0","rx":"ATM0\rOK\r\r","end":"prompt","ms":30}
+{"t":1100,"tx":"ATI","rx":"ATI\rELM327 v2.1\r\r","end":"prompt","ms":30}
+{"t":1150,"tx":"AT@1","rx":"AT@1\r?\r\r","end":"prompt","ms":30}
+{"t":1200,"tx":"ATRV","rx":"ATRV\r14.0V\r\r","end":"prompt","ms":30}
+{"t":1250,"tx":"ATTP0","rx":"ATTP0\rOK\r\r","end":"prompt","ms":30}
+{"t":1300,"tx":"0100","rx":"0100\rSEARCHING...\r7e8 06 41 00 98 1a 80 00 \r\r","end":"prompt","ms":2180}
+{"t":3500,"tx":"ATDPN","rx":"ATDPN\rA6\r\r","end":"prompt","ms":30}
+{"t":3550,"tx":"ATDP","rx":"ATDP\rAUTO, ISO 15765-4 (CAN 11/500)\r\r","end":"prompt","ms":30}
+{"t":3600,"tx":"0100","rx":"0100\r7e8 06 41 00 98 1a 80 00 \r\r","end":"prompt","ms":60}
+{"t":3680,"tx":"0900","rx":"0900\r7e8 06 49 00 55 40 00 00 \r\r","end":"prompt","ms":60}
+{"t":3760,"tx":"03","rx":"03\r7e8 02 43 00 \r\r","end":"prompt","ms":60}
+{"t":3840,"tx":"07","rx":"07\r7e8 02 47 00 \r\r","end":"prompt","ms":60}
+{"t":3920,"tx":"0A","rx":"0A\rNO DATA\r\r","end":"prompt","ms":60}
+{"t":4000,"tx":"0600","rx":"0600\r?\r\r","end":"prompt","ms":60}
+{"t":4080,"tx":"020200","rx":"020200\rNO DATA\r\r","end":"prompt","ms":60}
+{"t":4160,"tx":"010C","rx":"010C\r7e8 04 41 0c 1a f8 \r\r","end":"prompt","ms":60}
+{"t":4240,"tx":"010D","rx":"010D\r7e8 03 41 0d 00 \r\r","end":"prompt","ms":60}
+{"t":4320,"tx":"0104","rx":"0104\r7e8 03 41 04 40 \r\r","end":"prompt","ms":60}
+{"t":4400,"tx":"0105","rx":"0105\r7e8 03 41 05 7b \r\r","end":"prompt","ms":60}
+{"t":4480,"tx":"010F","rx":"010F\r7e8 03 41 0f 37 \r\r","end":"prompt","ms":60}
+{"t":4560,"tx":"0111","rx":"0111\r7e8 03 41 11 01 \r\r","end":"prompt","ms":60}
+{"t":4640,"tx":"0101","rx":"0101\r7e8 06 41 01 00 07 65 04 \r\r","end":"prompt","ms":60}
+{"t":4720,"tx":"010C1","rx":"010C1\r?\r\r","end":"prompt","ms":60}
+{"t":4800,"tx":"ATAT2","rx":"ATAT2\rOK\r\r","end":"prompt","ms":30}
+{"t":4850,"tx":"ATAT1","rx":"ATAT1\rOK\r\r","end":"prompt","ms":30}
+{"t":4900,"tx":"ATS0","rx":"ATS0\rOK\r\r","end":"prompt","ms":30}
+{"t":4950,"tx":"ATS1","rx":"ATS1\rOK\r\r","end":"prompt","ms":30}
+{"t":5000,"tx":"010C0D","rx":"010C0D\r7e8 06 41 0c 1a f8 0d 00 \r\r","end":"prompt","ms":60}
+{"t":5080,"tx":"010C0D04050F11","rx":"010C0D04050F11\r7e8 10 0e 41 0c 1a f8 0d 00 \r7e8 21 04 40 05 7b 0f 37 11 \r7e8 22 01 00 00 00 00 00 00 \r\r","end":"prompt","ms":100}
+{"t":5200,"tx":"0902","rx":"0902\r7e8 10 14 49 02 01 54 45 53 \r7e8 21 54 56 31 4E 30 30 30 \r7e8 22 30 30 30 30 30 30 30 \r\r","end":"prompt","ms":380}
+{"t":5600,"tx":"ATZ","rx":"[redacted]","end":"prompt","ms":880}

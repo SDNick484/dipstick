@@ -3,6 +3,9 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+/** Which commit this is, for the transcript header. Only CI says. */
+val commit = providers.environmentVariable("DIPSTICK_COMMIT").map { it.take(7) }.orElse("local")
+
 android {
     namespace = "io.github.sdnick484.dipstick.android"
     compileSdk {
@@ -15,10 +18,11 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.0.1"
+        buildConfigField("String", "COMMIT", "\"${commit.get()}\"")
     }
 
     buildFeatures {
-        buildConfig = true // For the version name in the transcript header.
+        buildConfig = true // For the version and the commit in the transcript header.
         compose = true
     }
 

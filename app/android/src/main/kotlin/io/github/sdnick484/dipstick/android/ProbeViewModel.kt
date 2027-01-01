@@ -38,7 +38,7 @@ sealed interface ScreenState {
 
     data class Running(val scenario: Scenario, val progress: String, val exchanges: Int) : ScreenState
 
-    /** [exportError] says why there is nothing to share, when [exportReady] is false. */
+    /** [exportError] says what is missing from the export, or why there is none if [exportReady] is false. */
     data class Finished(val report: ProbeReport, val exportReady: Boolean, val exportError: String?) : ScreenState
 }
 
@@ -53,7 +53,7 @@ interface BluetoothGateway {
 }
 
 private const val NOTHING_PAIRED = "Pair the adapter in Bluetooth settings first"
-private const val VIN_BLOCKED = "The export was blocked because it may contain the VIN"
+private const val REPLIES_LEFT_OUT = "Replies were left out of the export because it may contain the VIN"
 private const val NOT_SAVED = "The export could not be saved"
 
 /** Runs one scenario at a time and keeps only its redacted export. */
@@ -116,7 +116,7 @@ class ProbeViewModel(
         val probe = Probe(session, clock, { stopRequested }, { step -> whileRunning { it.copy(progress = step) } })
         val report = probe.run(scenario)
         val error = export(slot, report, recorder.entries, probe.headerKind)
-        current.value = ScreenState.Finished(report, exportReady = error == null, exportError = error)
+        current.value = ScreenState.Finished(report, exportReady = exportName != null, exportError = error)
     }
 
     private fun linkTo(deviceId: Int): Transport = try {
@@ -128,26 +128,35 @@ class ProbeViewModel(
     private fun whileRunning(change: (ScreenState.Running) -> ScreenState) =
         current.update { if (it is ScreenState.Running) change(it) else it }
 
-    /** Saves the redacted transcript. Returns why it could not, or null. */
-    private fun export(slot: String, report: ProbeReport, entries: List<TranscriptEntry>, kind: HeaderKind?): String? {
-        val header = TranscriptHeader(
-            slot = slot,
-            scenario = report.scenario,
-            app = "dipstick-probe ${BuildConfig.VERSION_NAME}",
-        )
-        val encodedReport = Json.encodeToJsonElement(ProbeReport.serializer(), report).jsonObject
-        return try {
-            val text = Redactor.export(Transcript(header, entries, encodedReport), kind)
+    /**
+     * Saves the redacted transcript, or one with no replies if that may still hold the VIN. Returns what
+     * went wrong, or null. Anything may be thrown here, and the run's report must outlast it.
+     */
+    private fun export(slot: String, report: ProbeReport, entries: List<TranscriptEntry>, kind: HeaderKind?): String? =
+        try {
+            val header = TranscriptHeader(
+                slot = slot,
+                scenario = report.scenario,
+                app = "dipstick-probe ${BuildConfig.VERSION_NAME}+${BuildConfig.COMMIT}",
+            )
+            val encodedReport = Json.encodeToJsonElement(ProbeReport.serializer(), report).jsonObject
+            val transcript = Transcript(header, entries, encodedReport)
             val prefix = "probe-$slot-${report.scenario}-"
-            val name = "$prefix${exports.nextNumber(prefix)}.jsonl"
-            exports.save(name, text)
-            exportName = name
-            null
-        } catch (_: VinLeakException) {
-            VIN_BLOCKED
-        } catch (_: IOException) {
+            val name = "$prefix${exports.nextNumber(prefix)}"
+            try {
+                save("$name.jsonl", Redactor.export(transcript, kind))
+                null
+            } catch (_: VinLeakException) {
+                save("$name$BLANKED.jsonl", Redactor.exportBlanked(transcript, kind))
+                REPLIES_LEFT_OUT
+            }
+        } catch (_: Exception) {
             NOT_SAVED
         }
+
+    private fun save(name: String, text: String) {
+        exports.save(name, text)
+        exportName = name
     }
 }
 

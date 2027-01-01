@@ -25,6 +25,16 @@ class FileExportStoreTest {
     }
 
     @Test
+    fun `a blanked export uses up its number too`() {
+        val store = FileExportStore { folder.root }
+        folder.newFile("probe-A-full-1-blanked.jsonl")
+        assertEquals(2, store.nextNumber("probe-A-full-"))
+        folder.newFile("probe-A-full-2.jsonl")
+        folder.newFile("probe-A-full-3-blanked.jsonl")
+        assertEquals(4, store.nextNumber("probe-A-full-"))
+    }
+
+    @Test
     fun `save puts the text in the exports directory`() {
         val store = FileExportStore { folder.root }
         store.save("probe-A-full-1.jsonl", "text\n")

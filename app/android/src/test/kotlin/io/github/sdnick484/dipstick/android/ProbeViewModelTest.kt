@@ -74,11 +74,11 @@ class ProbeViewModelTest {
 
     private class FakeExports : ExportStore {
         val saved = linkedMapOf<String, String>()
-        var full = false
+        var failure: Exception? = null
 
         override fun nextNumber(prefix: String) = saved.keys.count { it.startsWith(prefix) } + 1
         override fun save(name: String, text: String) {
-            if (full) throw IOException("no space")
+            failure?.let { throw it }
             check(name !in saved)
             saved[name] = text
         }
@@ -158,7 +158,8 @@ class ProbeViewModelTest {
         val saved = TranscriptCodec.decode(exports.saved.values.single())
         assertEquals("A", saved.header.slot)
         assertEquals("full", saved.header.scenario)
-        assertEquals("dipstick-probe 0.0.1", saved.header.app)
+        val commit = System.getenv("DIPSTICK_COMMIT")?.take(7) ?: "local"
+        assertEquals("dipstick-probe 0.0.1+$commit", saved.header.app)
         assertEquals("ATZ", saved.entries.first().tx)
         assertNotNull(saved.report)
     }
@@ -263,30 +264,82 @@ class ProbeViewModelTest {
     }
 
     @Test
-    fun `a VIN leak blocks the export and says so`() {
-        val leaky = entries.map { if (it.tx == "ATI") it.copy(rx = "$VIN_LIKE\r\r") else it }
+    fun `a VIN leak exports without the replies and says so`() {
+        // ATI is quoted in the report, which then has to go too. ATE0 is not.
+        for ((number, leak) in listOf("ATI", "ATE0").withIndex()) {
+            val leaky = entries.map { if (it.tx == leak) it.copy(rx = "$VIN_LIKE\r\r") else it }
+            bluetooth.connect = { ReplayTransport(leaky, strict = false, replyDelayMs = 40) }
+            val viewModel = viewModel()
+            viewModel.start(0, "A", Scenario.STANDBY_CHECK)
+
+            val finished = viewModel.finish()
+            assertTrue(finished.exportReady)
+            assertEquals(
+                "Replies were left out of the export because it may contain the VIN",
+                finished.exportError,
+            )
+            val name = "probe-A-standby_check-${number + 1}-blanked.jsonl"
+            assertEquals(name, viewModel.exportName)
+            assertEquals(name, exports.saved.keys.last())
+
+            val text = exports.saved.getValue(name)
+            assertFalse(VIN_LIKE in text)
+            val saved = TranscriptCodec.decode(text)
+            assertEquals(List(8) { "[redacted]" }, saved.entries.map { it.rx })
+            assertEquals("ATZ", saved.entries.first().tx)
+            assertEquals(leak == "ATE0", saved.report != null)
+        }
+    }
+
+    @Test
+    fun `a blanked export that cannot be saved says so`() {
+        val leaky = entries.map { if (it.tx == "ATE0") it.copy(rx = "$VIN_LIKE\r\r") else it }
         bluetooth.connect = { ReplayTransport(leaky, strict = false, replyDelayMs = 40) }
+        exports.failure = IOException("no space")
         val viewModel = viewModel()
         viewModel.start(0, "A", Scenario.STANDBY_CHECK)
 
         val finished = viewModel.finish()
         assertFalse(finished.exportReady)
-        assertEquals("The export was blocked because it may contain the VIN", finished.exportError)
-        assertTrue(exports.saved.isEmpty())
-        assertNull(viewModel.exportName)
+        assertEquals("The export could not be saved", finished.exportError)
+    }
+
+    @Test
+    fun `an unexpected exception during a run still saves an export`() {
+        bluetooth.connect = {
+            val replay = ReplayTransport(entries, strict = false, replyDelayMs = 40)
+            var written = 0
+            object : Transport by replay {
+                override suspend fun write(bytes: ByteArray) {
+                    check(written++ < 10) { "broken" }
+                    replay.write(bytes)
+                }
+            }
+        }
+        val viewModel = viewModel()
+        viewModel.start(0, "A", Scenario.FULL)
+
+        val finished = viewModel.finish()
+        assertFalse(finished.report.complete)
+        assertEquals("internal error (IllegalStateException)", finished.report.stoppedBecause)
+        assertTrue(finished.exportReady)
+        assertNull(finished.exportError)
+        assertEquals(10, TranscriptCodec.decode(exports.saved.getValue("probe-A-full-1.jsonl")).entries.size)
     }
 
     @Test
     fun `an export that cannot be saved says so`() {
-        exports.full = true
-        val viewModel = viewModel()
-        viewModel.start(0, "A", Scenario.STANDBY_CHECK)
+        for (failure in listOf(IOException("no space"), IllegalStateException("broken"))) {
+            exports.failure = failure
+            val viewModel = viewModel()
+            viewModel.start(0, "A", Scenario.STANDBY_CHECK)
 
-        val finished = viewModel.finish()
-        assertTrue(finished.report.complete)
-        assertFalse(finished.exportReady)
-        assertEquals("The export could not be saved", finished.exportError)
-        assertNull(viewModel.exportName)
+            val finished = viewModel.finish()
+            assertTrue(finished.report.complete)
+            assertFalse(finished.exportReady)
+            assertEquals("The export could not be saved", finished.exportError)
+            assertNull(viewModel.exportName)
+        }
     }
 
     @Test
@@ -301,7 +354,7 @@ class ProbeViewModelTest {
         viewModel.start(0, "A", Scenario.FULL)
 
         val report = viewModel.finish().report
-        assertEquals("no adapter answered", report.stoppedBecause)
+        assertEquals("could not connect to the adapter", report.stoppedBecause)
         assertFalse(report.complete)
     }
 
@@ -312,7 +365,7 @@ class ProbeViewModelTest {
         viewModel.start(0, "A", Scenario.FULL)
 
         val report = viewModel.finish().report
-        assertEquals("no adapter answered", report.stoppedBecause)
+        assertEquals("could not connect to the adapter", report.stoppedBecause)
         assertFalse(report.complete)
     }
 }

@@ -216,6 +216,7 @@ private fun Report(report: ProbeReport) {
 
     Heading("Adapter")
     Text(report.adapter?.run { listOfNotNull(identity, description).joinToString(", ") } ?: "Not identified")
+    report.setup["ATM0"]?.takeIf { it != "text" }?.let { Text("ATM0 was not confirmed: $it") }
     report.voltage?.run { Text("$min to $max V, $reads reads, $perSecond per second") }
 
     Heading("Protocol")

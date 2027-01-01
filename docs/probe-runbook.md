@@ -184,7 +184,7 @@ If the adapter was only just plugged in, the run says nothing about standby: do 
 3. Start the engine.
 4. Wait 30 s, then tap "Stop".
 
-It also ends by itself after 90 s, so do not wait long before starting the engine. Ending with Stop still counts as "Complete".
+It also ends by itself after 90 s, so do not wait long before starting the engine. Ending with Stop still counts as "Complete" once the capture itself has begun ("Reading the battery voltage"). A stop during setup does not.
 
 ### 6.3 Full probe, engine idling
 
@@ -199,7 +199,7 @@ The VIN never leaves the phone: the export replaces it with a fake one, and blan
 3. Switch the car off the normal way.
 4. Leave the car and the phone alone until the app says it has finished.
 
-It ends by itself 3 minutes after the engine stops answering, with a hard limit of 15 minutes ("capture limit reached"). If it finishes less than 3 minutes after you switched off, note it and run it again. If you end it with Stop, it still counts as "Complete".
+It ends by itself 3 minutes after the engine stops answering, with a hard limit of 15 minutes ("capture limit reached"). If it finishes less than 3 minutes after you switched off, note it and run it again. If you end it with Stop after "Waiting for the engine to stop" has appeared, it still counts as "Complete". A stop during setup or the protocol search does not.
 
 ### 6.5 Full probe, ignition off
 
@@ -214,7 +214,7 @@ Use the same list. If the full probe with the engine running reports "no ECU ans
 ### When something goes wrong
 
 - **"could not connect to the adapter" or "no adapter answered" right after a previous run:** wait a few seconds and try again.
-- **"Replies were left out of the export because it may contain the VIN":** the app saved `probe-<slot>-<scenario>-<n>-blanked.jsonl`, with every reply left out. Pull it and mention it.
+- **"Replies were left out of the export because it may contain the VIN":** the app saved `probe-<slot>-<scenario>-<n>-blanked.jsonl`, with every reply left out. The report line is left out too if it may hold the VIN. Pull the file and mention it.
 - **"internal error (...)" as the reason:** what was gathered is still exported. Send that file back.
 - **"The export could not be saved":** note the car and the scenario.
 - **The app closes by itself:** before rebooting the phone or reinstalling, in the Gentoo WSL terminal, from the repo root, save the crash log and send the file back:
@@ -266,6 +266,7 @@ Each file is checked first (a VIN scan and a field check). You get a summary, an
 ## What to send back
 
 - The names of the pulled files, and the directory they are in.
+- Which slot is which car. Tell Claude; it is not written into the transcripts.
 - Anything the screen showed that looked wrong, including any `-blanked` file or "internal error".
 - Any run that reported "could not connect to the adapter" or "no adapter answered".
 - For each standby check: how long the adapter had been plugged in, and the time since the car was last driven.

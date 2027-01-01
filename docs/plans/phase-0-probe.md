@@ -706,7 +706,7 @@ What differs from the task text above.
 - The session waits for the link to go quiet (`settle`) before its first command, and after any exchange that timed out.
 - `TranscriptRecorder` takes no clock: times come from the exchanges. `ReplayTransport` gained a reply delay, and in loose mode repeats the last entry for a command.
 - If `ATZ` gets no answer, `ATI` is tried next, and the run ends if that is silent too.
-- A capture ended with Stop counts as complete, and the shutdown capture has a 15 minute limit (`maxCaptureMs`).
+- A capture ended with Stop counts as complete once the capture itself has begun; a stop during setup or the protocol search does not. The shutdown capture has a 15 minute limit (`maxCaptureMs`).
 - CAN frames longer than 8 bytes are rejected as malformed.
 - The Android module is included in the build only when an SDK is found, and was compiled and tested in CI only. `minSdk` stayed 34. Connecting to the adapter has a 10 s budget in total. Android unit tests use JUnit 4.
 - The emulator is installed in CI with `GITHUB_RUN_NUMBER` unset, because its build script appends that number to its version.
@@ -716,6 +716,11 @@ What differs from the task text above.
 - The protocol search timeout is 30 s. Each fallback protocol gets 12 s, and they are tried in the order 6, 7, 8, 9, 2, 1, 3, 4, and 5.
 - The report gained `setup` and `searchFailedKind`, and transcript entries gained `ms`.
 - The allowlist was trimmed to the commands actually sent: `ATD`, `ATAT0`, `ATIGN`, `ATPC`, `ATST`, and `ATTPA` to `ATTPC` were removed.
+- The shutdown capture's 3 minute countdown restarts if the engine answers again.
+- An unexpected error inside a run ends it as `internal error (<exception class name>)`, and what was gathered is still exported.
+- A mode's result can be `negative`.
+- A failed connection reports `could not connect to the adapter`, separate from `no adapter answered`.
+- The transcript header's `app` value carries the build's short commit (`local` for a local build).
 
 ## Self-Review Notes
 

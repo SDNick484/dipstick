@@ -4,7 +4,7 @@ What the probe measured, filled in from the exported files after the car runs (s
 
 Each file's last line is `{"report": ...}`. The field names below are fields of that object. The lines before it are the transcript: one entry per command, with `t` (ms from the first command), `ms` (how long the exchange took), `tx`, `rx`, and `end`. The first line is the header, whose `app` value carries the build's short commit.
 
-A file ending in `-blanked.jsonl` has every reply left out, because the export check suspected a VIN.
+A file ending in `-blanked.jsonl` has every reply left out, because the export check suspected a VIN. The report line is left out too if it may hold the VIN.
 
 To read a report, in the Gentoo WSL terminal, from the repo root:
 

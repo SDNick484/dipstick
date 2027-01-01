@@ -10,13 +10,12 @@ sealed interface Command {
 }
 
 /**
- * Adapter setup and query commands. `ATSP`, `ATSH`, `ATPP`, and `ATMA` are
- * deliberately absent: they save to adapter memory, address arbitrary modules,
- * or flood the link.
+ * Adapter setup and query commands, and only those a scenario sends. `ATSP`,
+ * `ATSH`, `ATPP`, and `ATMA` must never join them: they save to adapter memory,
+ * address arbitrary modules, or flood the link.
  */
 enum class At(override val wire: String) : Command {
     RESET("ATZ"), // start from a known state and read the version banner
-    DEFAULTS("ATD"), // restore default settings without a full reset
     IDENTIFY("ATI"), // the version the adapter claims to be
     DEVICE_DESCRIPTION("AT@1"), // the maker's description, which helps tell clones apart
     ECHO_OFF("ATE0"), // replies without the command repeated
@@ -25,14 +24,11 @@ enum class At(override val wire: String) : Command {
     SPACES_ON("ATS1"), // readable replies, and a fallback if ATS0 is not honoured
     HEADERS_ON("ATH1"), // shows which module answered
     MEMORY_OFF("ATM0"), // do not save the last protocol in the adapter
-    TIMING_OFF("ATAT0"), // fixed timeout, to measure against adaptive timing
     TIMING_AUTO1("ATAT1"), // adaptive timing, to measure request rates
     TIMING_AUTO2("ATAT2"), // aggressive adaptive timing, to measure request rates
     DESCRIBE_PROTOCOL("ATDP"), // protocol name for the report
     DESCRIBE_PROTOCOL_NUMBER("ATDPN"), // protocol number, which decides how frames are parsed
     READ_VOLTAGE("ATRV"), // battery voltage, available even with the engine off
-    IGNITION("ATIGN"), // ignition sense pin, to settle the trip-end rules
-    PROTOCOL_CLOSE("ATPC"), // end the bus session before trying another protocol or leaving
 }
 
 /**
@@ -41,19 +37,10 @@ enum class At(override val wire: String) : Command {
  */
 data class AtTryProtocol(val protocol: Char) : Command {
     init {
-        require(protocol in '0'..'9' || protocol in 'A'..'C') { "protocol must be 0-9 or A-C" }
+        require(protocol in '0'..'9') { "protocol must be 0-9" }
     }
 
     override val wire: String = "ATTP$protocol"
-}
-
-/** Sets how long the adapter waits for a reply, in units of 4 ms. */
-data class AtSetTimeout(val units4ms: Int) : Command {
-    init {
-        require(units4ms in 1..255) { "timeout must be 1..255" }
-    }
-
-    override val wire: String = "ATST" + hexByte(units4ms)
 }
 
 /** Current data: one to six PIDs, and for a single PID an optional reply count. */

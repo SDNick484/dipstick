@@ -11,10 +11,8 @@ class CommandTest {
     @Test
     fun `every command the types can build is permitted`() {
         val commands: List<Command> = At.entries +
-            (('0'..'9') + ('A'..'C')).map { AtTryProtocol(it) } +
+            ('0'..'9').map { AtTryProtocol(it) } +
             listOf(
-                AtSetTimeout(1),
-                AtSetTimeout(255),
                 Mode01(listOf(0x0C)),
                 Mode01(listOf(0x0C), 1),
                 Mode01(sixPids),
@@ -34,7 +32,6 @@ class CommandTest {
         assertEquals("010C0D", Mode01(listOf(0x0C, 0x0D)).wire)
         assertEquals("010C1", Mode01(listOf(0x0C), expectedReplies = 1).wire)
         assertEquals("020200", Mode02(0x02).wire)
-        assertEquals("ATST19", AtSetTimeout(0x19).wire)
         assertEquals("ATTP6", AtTryProtocol('6').wire)
         assertEquals("03", Mode03.wire)
         assertEquals("0600", Mode06(0).wire)
@@ -58,8 +55,6 @@ class CommandTest {
         assertThrows<IllegalArgumentException> { Mode06(0x100) }
         assertThrows<IllegalArgumentException> { Mode09(-1) }
         assertThrows<IllegalArgumentException> { Mode09(0x100) }
-        assertThrows<IllegalArgumentException> { AtSetTimeout(0) }
-        assertThrows<IllegalArgumentException> { AtSetTimeout(256) }
-        assertThrows<IllegalArgumentException> { AtTryProtocol('D') }
+        assertThrows<IllegalArgumentException> { AtTryProtocol('A') }
     }
 }

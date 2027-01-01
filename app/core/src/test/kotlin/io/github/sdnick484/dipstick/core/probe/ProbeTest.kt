@@ -1,7 +1,6 @@
 package io.github.sdnick484.dipstick.core.probe
 
 import io.github.sdnick484.dipstick.core.elm.ElmSession
-import io.github.sdnick484.dipstick.core.guard.Allowlist
 import io.github.sdnick484.dipstick.core.guard.GuardedTransport
 import io.github.sdnick484.dipstick.core.guard.RefusedCommandException
 import io.github.sdnick484.dipstick.core.obd.HeaderKind
@@ -515,15 +514,30 @@ class ProbeTest {
         assertEquals(long.take(40), run.report.protocol?.description)
     }
 
+    /** Written out, so that a command added to a scenario has to be added here too. */
+    private val expectedWires: Map<Scenario, Regex> = run {
+        val setup = "ATZ|ATI|ATE0|ATL0|ATH1|ATM0|AT@1"
+        val search = "ATTP[0-9]|0100|ATDPN|ATDP"
+        val bitmaps = "01[02468AC]0"
+        val modes = "0900|03|07|0A|0600|020200|0902"
+        val single = "01(?:0[13456789BCDF]|1[01F]|21|3[13]|4[26])"
+        val rates = "010C1|ATAT[12]|ATS[01]|01(?:0[3456789BCDF]|1[01F]|33|4[26]){2,6}"
+        mapOf(
+            Scenario.STANDBY_CHECK to "$setup|ATRV",
+            Scenario.START_CAPTURE to "$setup|ATRV",
+            Scenario.SHUTDOWN_CAPTURE to "$setup|$search|010C|ATRV",
+            Scenario.FULL to "$setup|ATRV|$search|$bitmaps|$modes|$single|$rates",
+        ).mapValues { Regex(it.value) }
+    }
+
     @Test
-    fun `every command any scenario sends is on the allowlist`() = runTest {
+    fun `every scenario sends only the commands expected of it`() = runTest {
         for (entries in listOf(twoEcu, ignitionOff, cloneQuirks, setupReplies)) {
             for (scenario in Scenario.entries) {
                 val run = probe(entries, scenario, limits = ProbeLimits(maxCaptureMs = 2_000))
-                assertEquals(emptyList<String>(), run.sent.filterNot(Allowlist::permits), "$scenario")
-                if (scenario != Scenario.FULL) assertTrue(run.sent.none { it.startsWith("09") }, "$scenario")
+                val expected = expectedWires.getValue(scenario)
+                assertEquals(emptyList<String>(), run.sent.filterNot(expected::matches), "$scenario")
             }
         }
-        assertEquals(0, refused)
     }
 }
